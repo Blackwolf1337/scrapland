@@ -291,11 +291,13 @@ static void ReplicaEnt_Apply(cEntity *e, const NetRepJVal *v) {
 		/* the embedded effect, played as the server's (g_PresIn); a replica made now takes the state only: the
 		 * named effect of a character is a one-shot of the moment it was set */
 		g_PresIn++;
+		g_PresJournal++;
 		if (rc.creating && Entity_IsType(e, TYEN_WALKCHAR)) {
 			cWithLifeEntity_SetEmbeddedFX(e, v->u.s);
 		} else {
 			Entity_SetEmbeddedFX(e, v->u.s);
 		}
+		g_PresJournal--;
 		g_PresIn--;
 		rc.applying--;
 		return;

@@ -940,8 +940,12 @@ byte Coop_PartyTravel(const char *level) {
 
 /* a free place next to member m, the k-th around it */
 static byte Cp_Beside(const cEntity *m, int k, vec3_t *out) {
-	float a = (float)k * 1.3f;
-	vec3_t at = { m->pos.x + CP_GATHER * cosf(a), m->pos.y + 20.0f, m->pos.z + CP_GATHER * sinf(a) };
+	/* seven places a ring, a ring farther out for the next seven: two members placed at once stand CP_GATHER apart or
+	 * more (k * 1.3 rad put the 1st and 6th 35 units apart: two members' falls at the AB's arrival were one double
+	 * sound to a client, pres.double:caida-dtritus) */
+	int ring = (k - 1) / 7, slot = (k - 1) % 7;
+	float a = (float)slot * (2.0f * M_PI_F / 7.0f) + (float)ring * 0.45f, r = CP_GATHER * (float)(ring + 1);
+	vec3_t at = { m->pos.x + r * cosf(a), m->pos.y + 20.0f, m->pos.z + r * sinf(a) };
 	if (Rep_FreeSpot(&at, 0, out)) {
 		return 1;
 	}

@@ -49,6 +49,9 @@ export AUTO_B_Mission_GetDataPart1='-'
 # GetDataPart2: pb plays the mission too (two members keep the three downloads running while the functionaries go to
 # stop them)
 export AUTO_B_Mission_GetDataPart2='1'
+# StupidMerc: the members past pb play nothing (the mercenary is followed, not fought: with the hangar ship eight members
+# shot him down again and again, each death brings him back to his first waypoint and the chapter never ended)
+export AUTO_M_Mission_StupidMerc='0'
 # with more members they play it too (each takes a desktop no other member plays: with eight two members took two of
 # the three again and again while the helpers fought)
 export AUTO_M_Mission_GetDataPart2='1'

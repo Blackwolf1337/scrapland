@@ -60,6 +60,7 @@
 
 int g_PresIn;
 int g_PresDerived;
+int g_PresJournal;
 const char *g_SndSite;
 byte g_PresHud;
 
@@ -1174,7 +1175,9 @@ void Pres_ClientSound(const char *name) {
 	if (!g_Mp2 || g_Instance || !g_Watch || !name || g_PresDerived) {
 		return;
 	}
-	byte msg = !g_PresIn ? 0 : pres.recOp == PRES_O_SOUNDAT || pres.recOp == PRES_O_SOUND3D ||
+	/* 0 the client's own, 1 a sound record, 2 inside another record, 3 a replica's journal effect (two of these of a
+	 * name at once are a double too: the instance notes an effect once per change) */
+	byte msg = g_PresJournal ? 3 : !g_PresIn ? 0 : pres.recOp == PRES_O_SOUNDAT || pres.recOp == PRES_O_SOUND3D ||
 		pres.recOp == PRES_O_SOUND2D ? 1 : 2;
 	if (!msg) {
 		NetAudit_Func(NA_SOUND, "pres.local:", g_SndSite ? g_SndSite : "?");
@@ -1196,7 +1199,7 @@ void Pres_ClientSound(const char *name) {
 	for (int k = 0; k < PRES_RECENT; k++) {
 		const PresRecent *r = &pres.recent[k];
 		float dx = r->pos.x - at.x, dy = r->pos.y - at.y, dz = r->pos.z - at.z;
-		if (r->hash == h && r->msg != msg && r->ns && now - r->ns < (uint64_t)PRES_DOUBLE_MS * 1000000u &&
+		if (r->hash == h && (r->msg != msg || msg == 3) && r->ns && now - r->ns < (uint64_t)PRES_DOUBLE_MS * 1000000u &&
 			(!hasPos || !r->hasPos || dx * dx + dy * dy + dz * dz <= PRES_DOUBLE_NEAR * PRES_DOUBLE_NEAR)) {
 			NetAudit_Name(NA_SOUND, "pres.double:", name);
 			Con_Printf("pres: double %s: kinds %d and %d (ops %d/%d, effects %d/%d), %s apart %.0f, %.0f ms\n", name, r->msg, msg,
@@ -1804,6 +1807,12 @@ static void Pres_PlayRecord(int op, NetRepReader *r) {
 	}
 	NetAudit_Func(NA_SOUND, "pres.play:", pres_opNames[op]);
 	Pres_Play(op, r);
+	/* no record plays now: a sound played later under g_PresIn (a replica's embedded effect of the journal) is no
+	 * record's (its op stayed and the audit took the journal's death sound of a character for a sound record, a
+	 * pres.double:CharDeath of the replica's two journal entries) */
+	pres.recOp = 0;
+	pres.fxKind = 0;
+	pres.recHasPos = 0;
 }
 
 /* the messages that came while a scene of the server plays here, held for the interpolation delay: the scene's

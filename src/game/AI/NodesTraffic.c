@@ -3,6 +3,10 @@
  * Global/GridElements.h and Global/DList.h it uses (include/scrap/nodestraffic.h).
  */
 #include <string.h>
+#ifdef __GLIBC__
+#include <execinfo.h>
+#include <stdlib.h>
+#endif
 
 #include "scrap/console.h"
 #include "scrap/crt.h"
@@ -51,6 +55,21 @@ static void TrafficErrors_Clear(void *list) {
 }
 
 /* ---- Global/GridElements.h ---- */
+
+/* the point out of the box and the callers (glibc's backtrace) in the log before the CHECK ends the game */
+static void Grid_Report(const cGridElements *self, const vec3_t *p, const char *what) {
+	Con_Printf("grid: %s point %.1f %.1f %.1f outside %.1f %.1f %.1f .. %.1f %.1f %.1f\n", what, p->x, p->y, p->z,
+		self->min.x, self->min.y, self->min.z, self->max.x, self->max.y, self->max.z);
+#ifdef __GLIBC__
+	void *bt[16];
+	int n = backtrace(bt, 16);
+	char **names = backtrace_symbols(bt, n);
+	for (int i = 0; names && i < n; i++) {
+		Con_Printf("grid:   %s\n", names[i]);
+	}
+	free(names);
+#endif
+}
 
 /* the point in the box: the test of the CHECKs */
 static int Grid_Outside(const cGridElements *self, const vec3_t *p) {
@@ -135,6 +154,7 @@ static byte cGridElements_Add(cGridElements *self, const vec3_t *p, const void *
 byte cGridElements_GetCellAt(cGridElements *self, const vec3_t *p, void *cell) {
 	cTrafficCell **out = cell;
 	if (Grid_Outside(self, p)) {
+		Grid_Report(self, p, "GetCellAt");
 		CHECK(!"!((point.x > PMax.x) || (point.x < PMin.x) || (point.y > PMax.y) || (point.y < PMin.y) || "
 			"(point.z > PMax.z) || (point.z < PMin.z))");
 	}
@@ -203,6 +223,7 @@ byte cGridElements_Draw(cGridElements *self, uint32_t color) {
 
 byte cGridElements_CellCoords(cGridElements *self, const vec3_t *p, int *x, int *y, int *z) {
 	if (Grid_Outside(self, p)) {
+		Grid_Report(self, p, "CellCoords");
 		CHECK(!"!((point.x > PMax.x) || (point.x < PMin.x) || (point.y > PMax.y) || (point.y < PMin.y) || "
 			"(point.z > PMax.z) || (point.z < PMin.z))");
 	}

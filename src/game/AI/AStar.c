@@ -12,6 +12,7 @@
 #include "scrap/hashtable.h"
 #include "scrap/nodesworld2d.h"
 #include "scrap/scrapmain.h"
+#include "scrap/viewers.h"
 #include "scrap/staticinit.h"
 
 #define g_AStarDrawMode (GVar_ShowAStarAI.value.i)	/* 1 closed, 2 open, 3 both */
@@ -849,6 +850,41 @@ static void CAStar2D_PointsVisFile(CAStarSup *base, const vec3_t *pos, const vec
 	AStar_PointsVisFileFlat(AStar_Common(self), 1, pos, list, max, count, state, file);
 }
 
+/* not in the original: on an instance a point of the search out of the box of the graph's grid has no points and no
+ * path (toOk, fromOk 0 for the one out); 1 then. The grid's lookup failed its check and ended the instance: an AI
+ * ship of Scrapyard chased a ship that had fallen under the level's bottom (the members' ships die or are left in the
+ * air and fall into the void, where single player's death starts the level again). Single player's points stay in the
+ * box */
+static byte AStar_OutOfGrid(CNodesWorld *nw, const vec3_t *to, const vec3_t *from, byte *toOk, byte *fromOk) {
+	static int count;
+
+	if (!Viewers_Server()) {
+		return 0;
+	}
+	byte a = NodesWorld_InGrid(nw, to), b = NodesWorld_InGrid(nw, from);
+	if (a && b) {
+		return 0;
+	}
+	*toOk = a;
+	*fromOk = b;
+	if (++count <= 5 || count % 1000 == 0) {
+		/* the entity there (the one chased) for the log */
+		const vec3_t *p = a ? from : to;
+		const cEntity *near = NULL;
+		float best = 1e6f;
+		for (cEntity *e = cWorld_GetFirstEntity(g_pWorld); e; e = cEntity_Next(e)) {
+			float dx = e->pos.x - p->x, dy = e->pos.y - p->y, dz = e->pos.z - p->z, d = dx * dx + dy * dy + dz * dz;
+			if (d < best) {
+				best = d;
+				near = e;
+			}
+		}
+		Con_Printf("instance: no path to or from %.0f %.0f %.0f (%s), out of the graph's grid (%d so far)\n", (double)p->x,
+			(double)p->y, (double)p->z, near && near->name ? near->name : "-", count);
+	}
+	return 1;
+}
+
 byte CAStar_FindPath(void *astar, cNWVecList *path, const vec3_t *to, const vec3_t *from, float radius,
 	float dist, int stupid, byte *startOk, byte *goalOk, int *state) {
 	CAStar *self = astar;
@@ -856,6 +892,12 @@ byte CAStar_FindPath(void *astar, cNWVecList *path, const vec3_t *to, const vec3
 
 	(void)dist;
 	CHECK(NodesWorld_IsCreated(nw));
+	/* (the search's start is to: its "ok" is the caller's goalOk, its "found" the caller's startOk) */
+	if (AStar_OutOfGrid(nw, to, from, goalOk, startOk)) {
+		DListVec3_Clear(path);
+		*state = 0;
+		return 0;
+	}
 	self->base.radius = radius;
 	self->base.start = *to;
 	self->base.goal = *from;
@@ -869,6 +911,11 @@ byte CAStar2D_FindPath(void *astar, cNWVecList *path, const vec3_t *dest, const 
 
 	(void)dist;
 	CHECK(NodesWorld_IsCreated(nw));
+	if (AStar_OutOfGrid(nw, dest, pos, reach, noPath)) {
+		DListVec3_Clear(path);
+		*res = 0;
+		return 0;
+	}
 	self->base.radius = r;
 	self->h1 = h1;
 	self->h2 = h2;

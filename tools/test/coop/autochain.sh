@@ -82,6 +82,17 @@ endsteps() {
 		done
 	fi
 }
+# CHAP_HANGAR=<ship text> (or 1 for the end game ship of a real save: an SPoliBoss1 with every weapon and upgrade): a
+# copy of the first data with the party's hangar ship set (Hangar.iHangarShip 0, Hangar.HangarShip1), the ship a single
+# player has built by then (the story points carry the junkyard's lifeboat: the chains never build one); the later
+# chapters keep it in the story
+if [ -n "$CHAP_HANGAR" ] && [ -f "$data/party.story" ]; then
+	ship=$CHAP_HANGAR
+	[ "$ship" = 1 ] && ship='SPoliBoss1<-MPOLIBOSS1<-MPOLIBOSS1<-<-<-0,15,0,7,7,6,1<-150<-1,1,1,1,1,1'
+	rm -rf "$S/$tag-0-data" && cp -a "$data" "$S/$tag-0-data" &&
+		python3 "$R/tools/test/parity/storyedit.py" "$S/$tag-0-data" Hangar.iHangarShip=0 "Hangar.HangarShip1=$ship" > /dev/null &&
+		data=$S/$tag-0-data
+fi
 n=0
 while [ $n -lt $max ]; do
 	n=$((n + 1))

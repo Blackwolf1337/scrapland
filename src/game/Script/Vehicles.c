@@ -23,6 +23,8 @@
 #include "scrap/play.h"
 #include "scrap/players.h"
 #include "scrap/pres.h"
+#include "scrap/repent.h"
+#include "scrap/replicate.h"
 #include "scrap/scrap.h"
 #include "scrap/script.h"
 #include "scrap/scriptmodes.h"
@@ -742,6 +744,12 @@ static byte Veh_SwitchViewN(const nativeVal_t *camName, const nativeVal_t *id) {
 	if (!Mode_EntitySeam(camName, cam) || !Mode_VObj(cam, "MainTarget", main) || !Mode_EntitySeam(main, ply) || !Mode_VObj(cam, "Target", tg) ||
 		!Mode_VObj(cam, "MainTarget", m)) {
 		return Mode_Done(&t, 0);
+	}
+	/* not in the original: the camera of a -mp2 client lost its target as the instance removed it (the member's ship
+	 * that died, freed while the camera followed it); the client's camera follows its own entity itself (Play.c), so
+	 * there is no control to give (the set on the gone entity was a TypeError after each death) */
+	if (g_Watch && g_Mp2 && !Native_True(ply)) {
+		return Mode_Done(&t, 1);
 	}
 	return Mode_Done(&t, Mode_VSet(ply, "UsrControl", !Native_Compare(tg, m) ? id : Mode_I(&t, -1)));
 }

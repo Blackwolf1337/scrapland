@@ -89,6 +89,8 @@ class World:
                    SDL_VIDEODRIVER='dummy', SCRAP_TEST_CHANNEL='1')
         env.pop('DISPLAY', None)
         env.pop('WAYLAND_DISPLAY', None)
+        # (instances an earlier run left on this port would hold the instance ports)
+        parity.stop_coord_instances(self.a.port, wait=0.0)
         self.log = open(os.path.join(self.a.scratch, 'world.log'), 'w')
         self.proc = subprocess.Popen([self.a.coord, '-port:%d' % self.a.port, '-bind:127.0.0.1', '-name:coopparity',
                                       '-data:' + self.data, '-gamedir:' + self.dir,
@@ -126,6 +128,7 @@ class World:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         parity.stop_dir(self.dir)
+        parity.stop_coord_instances(self.a.port)
 
 
 def entry_spawn(story, level):

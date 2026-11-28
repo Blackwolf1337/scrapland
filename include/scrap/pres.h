@@ -126,6 +126,8 @@ struct Net2Host;
 extern int g_PresIn;
 /* >0: a presentation a replica derives from replicated state runs */
 extern int g_PresDerived;
+/* >0: a replica's embedded effect of its journal (REPENT_J_FX) plays: the double sound audit tells it apart */
+extern int g_PresJournal;
 /* a -mp2 instance: the scorer 0 of a player's context is that player's HUD model */
 extern byte g_PresHud;
 

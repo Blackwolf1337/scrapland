@@ -1219,8 +1219,10 @@ static void Rep_Death(int i, cEntity *e) {
 		pl->rebuild = 0;
 		Con_Printf("instance: player %d has no lives left: starts again\n", i);
 	}
-	Con_Printf("instance: player %d died in %s (%d lives left, ship cost %d)\n", i, e->name, sand.lives ? pl->lives : -1,
-		pl->rebuild);
+	/* the last attacker (cVehicleAttack.hitBy) for the logs of the tests */
+	const cEntity *by = Entity_IsType(e, TYEN_WITH_LIFE) ? WLife(e)->attack.hitBy.target : NULL;
+	Con_Printf("instance: player %d died in %s (%d lives left, ship cost %d), hit last by %s\n", i, e->name,
+		sand.lives ? pl->lives : -1, pl->rebuild, by && by->name ? by->name : "-");
 	/* coop: a ship of the scripts it died in (not one it called: StealMayorShip's mayor's ship) goes, as single player's
 	 * death loads the level again; the mission makes its ship again where it looks for it gone */
 	pl->wreckGoes = Coop_On() && NetPl_Kind(e) == NETREP_SHIP && Rep_ShipOwner(e) < 0 && !Rep_PartyShip(e);

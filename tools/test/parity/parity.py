@@ -180,6 +180,36 @@ def stop_dir(d):
                 pids.append(int(pid))
         except OSError:
             pass
+    stop_pids(pids)
+
+
+def coord_instances(port):
+    """the pids of the instances a coordinator on that port started (their argument -coordport:<port>)"""
+    mark = ('-coordport:%d' % port).encode()
+    pids = []
+    for pid in os.listdir('/proc'):
+        if not pid.isdigit():
+            continue
+        try:
+            args = open('/proc/%s/cmdline' % pid, 'rb').read().split(b'\0')
+        except OSError:
+            continue
+        if mark in args and any(x.startswith(b'-instance:') for x in args):
+            pids.append(int(pid))
+    return pids
+
+
+def stop_coord_instances(port, wait=10.0):
+    """the instances of the coordinator on that port end: their quit file (the coordinator's -stopinstances wrote it) is
+    waited for, then the ones left are ended (they held the ports and the next world's members got no own entity)"""
+    end = time.time() + wait
+    while coord_instances(port) and time.time() < end:
+        time.sleep(0.5)
+    stop_pids(coord_instances(port))
+
+
+def stop_pids(pids):
+    """SIGTERM, then SIGKILL after 3 s"""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for p in pids:
             try:
@@ -769,6 +799,11 @@ def gaps(res):
         elif k in TIMED:
             # what the instance has there now; single player's count is of its own moment
             a_sp = ik.get(k, {}).get('active', 0)
+        elif res.get('mp2') and k.startswith('ship '):
+            # -mp2: a flying ship is counted at the client's own moment: against what the instance has well inside the
+            # radius (a mercenary friend of MercFriends at the radius' edge, the ships of a CTF deal, were gaps at one
+            # moment and none at the next)
+            a_sp = min(a_sp, inner.get(k, {}).get('active', 0))
         elif res.get('mp2'):
             # -mp2: what the free world leaves out on purpose (the story's things of a place, data/places/places.def)
             # the instance has none of either: the clients replicate the server

@@ -4,11 +4,15 @@
  * RegenerationStartTime (RegenerationCharStartTime), twice as fast in the easy game and never in the hard one or in
  * a split screen or network game. The ship of SLogic.SetShipToRegenerate gets its points from its own speeds (from
  * speed at LifeToLaunchCallback up to endSpeed at full life), LifeReachedCallback(name, 1 / -1) when it passes
- * LifeToLaunchCallback, and its life shows in the scorer item RegenerationItem.
+ * LifeToLaunchCallback, and its life shows in the scorer item RegenerationItem. On a coop instance each member
+ * regenerates as the player.
  */
+#include "scrap/coop.h"
 #include "scrap/gvar.h"
 #include "scrap/fxvehicle.h"
 #include "scrap/logic.h"
+#include "scrap/players.h"
+#include "scrap/replicate.h"
 #include "scrap/scorer.h"
 #include "scrap/vehicleentity.h"
 #include "scrap/weapons.h"
@@ -127,6 +131,55 @@ void ShipRegen_Set(void *shipRegen, cEntity *ship, float speed, float endSpeed) 
 	self->ship->life = WLife(ship)->life;
 }
 
+/* a player's own entity gets a point every RegenerationTimeRate (RegenerationCharTimeRate on foot) once it lost no life
+ * for RegenerationStartTime (RegenerationCharStartTime); time, noLoss and life are single player's (cShipRegen) or a
+ * coop member's */
+static void ShipRegen_Player(float *time, byte *noLoss, int *life, cEntity *usr, float dt) {
+	if (!usr || !Entity_IsType(usr, TYEN_WITH_LIFE) || WLife(usr)->life <= 0) {
+		return;
+	}
+	byte onFoot = Entity_IsType(usr, TYEN_WALKCHAR);
+	float t = *time - dt;
+	*time = t;
+	if (!(0.0f >= t)) {
+		return;
+	}
+	if (World_IsHardSingle()) {
+		*time = 5.0f;
+		return;
+	}
+	*noLoss = *life == WLife(usr)->life;
+	if (*noLoss) {
+		*time = onFoot ? g_RegenerationCharTimeRate : g_RegenerationTimeRate;
+		if (World_IsEasySingle()) {
+			*time = *time * 0.5f;
+		}
+		int max = Entity_IsType(usr, TYEN_CAR) ? Veh(usr)->minLife : g_StdMaxLife;
+		if (!(max > WLife(usr)->life)) {
+			*noLoss = 0;
+		}
+		if (*noLoss && !WLife(usr)->god) {
+			WLife(usr)->life++;
+			*life = WLife(usr)->life;
+			return;
+		}
+	} else {
+		*time = onFoot ? g_RegenerationCharStartTime : g_RegenerationStartTime;
+		if (World_IsEasySingle()) {
+			*time = *time * 0.5f;
+		}
+	}
+	*life = WLife(usr)->life;
+}
+
+/* not in the original: on a coop instance each living member regenerates as single player's player (the instance has
+ * no user entity, so before the members got no point back) */
+static struct {
+	float time;
+	byte noLoss;
+	int life;
+} g_MemberRegen[PLAYERS_MAX];
+
 void ShipRegen_Update(cShipRegen *self, float dt) {
 	if (g_pApp->flags || g_SplitScreenGame) {
 		return;
@@ -134,42 +187,16 @@ void ShipRegen_Update(cShipRegen *self, float dt) {
 	if (self->ship) {
 		ShipRegen_UpdateShip(self, dt);
 	}
-	cEntity *usr = cWorld_GetUsrEntity(g_pWorld, 0);
-	if (!usr || !Entity_IsType(usr, TYEN_WITH_LIFE) || WLife(usr)->life <= 0) {
+	if (Coop_On()) {
+		for (int i = 0; i < PLAYERS_MAX; i++) {
+			cEntity *e = Players_Get(i);
+			if (e && Rep_PlayerConn(i) >= 0 && !Rep_PlayerDead(i)) {
+				ShipRegen_Player(&g_MemberRegen[i].time, &g_MemberRegen[i].noLoss, &g_MemberRegen[i].life, e, dt);
+			}
+		}
 		return;
 	}
-	byte onFoot = Entity_IsType(usr, TYEN_WALKCHAR);
-	float t = self->time - dt;
-	self->time = t;
-	if (!(0.0f >= t)) {
-		return;
-	}
-	if (World_IsHardSingle()) {
-		self->time = 5.0f;
-		return;
-	}
-	self->noLoss = self->life == WLife(usr)->life;
-	if (self->noLoss) {
-		self->time = onFoot ? g_RegenerationCharTimeRate : g_RegenerationTimeRate;
-		if (World_IsEasySingle()) {
-			self->time = self->time * 0.5f;
-		}
-		int max = Entity_IsType(usr, TYEN_CAR) ? Veh(usr)->minLife : g_StdMaxLife;
-		if (!(max > WLife(usr)->life)) {
-			self->noLoss = 0;
-		}
-		if (self->noLoss && !WLife(usr)->god) {
-			WLife(usr)->life++;
-			self->life = WLife(usr)->life;
-			return;
-		}
-	} else {
-		self->time = onFoot ? g_RegenerationCharStartTime : g_RegenerationStartTime;
-		if (World_IsEasySingle()) {
-			self->time = self->time * 0.5f;
-		}
-	}
-	self->life = WLife(usr)->life;
+	ShipRegen_Player(&self->time, &self->noLoss, &self->life, cWorld_GetUsrEntity(g_pWorld, 0), dt);
 }
 
 /* the dynamic initializers of the globals here, run in the order of src/standalone/crtxc.inc */
