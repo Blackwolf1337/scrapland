@@ -438,8 +438,7 @@ static void Hud_CharCreate(int id) {
 		MODE_PRINTED(CharScorer, CreateSpecialActionScorer, "i", (long)id);
 	}
 	/* OBJLIB 5 (9c): the callback variable of Menu */
-	Coop_ScorerBase((int)id);
-	/* not in the original: the mission's part goes to a -mp2 player's client, which makes the rest itself */
+	/* not in the original: the mission's part goes to a player's client, which makes the rest itself */
 	int skel = Pres_SkelPause();
 	Mode_CallVarIf("Menu", "MissionScorerCall", id);
 	Pres_SkelResume(skel);
@@ -511,8 +510,7 @@ static void Racer_CreateRacerCore(int id) {
 	Native_Free(&cam);
 	Native_Free(&camName);
 	/* OBJLIB 5 (9c): the callback variable of Menu */
-	Coop_ScorerBase((int)id);
-	/* not in the original: the mission's part goes to a -mp2 player's client, which makes the rest itself */
+	/* not in the original: the mission's part goes to a player's client, which makes the rest itself */
 	int skel = Pres_SkelPause();
 	Mode_CallVarIf("Menu", "MissionScorerCall", id);
 	Pres_SkelResume(skel);

@@ -15,6 +15,7 @@
 #include "scrap/e3dutil.h"
 #include "scrap/entity.h"
 #include "scrap/filepak.h"
+#include "scrap/game.h"
 #include "scrap/global.h"
 #include "scrap/instance.h"
 #include "scrap/netrep.h"
@@ -70,10 +71,10 @@ void Places_WorldMode(const char *mode) {
 }
 
 byte Places_On(void) {
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		return !Arena_On() && Pl_ModeOk(pl.mode);
 	}
-	return g_Watch && pl.worldMode && Pl_ModeOk(pl.mode);
+	return Net_Side() == NET_CLIENT && pl.worldMode && Pl_ModeOk(pl.mode);
 }
 
 /* the level being played ("Levels/Orbit" -> "Orbit") */
@@ -300,7 +301,7 @@ static byte Pl_Npc(const PlaceNpc *c) {
 
 byte Places_LevelStatus(void) {
 	static const char *const rails[3] = { "NumNormal", "NumMedium", "NumHeavy" };
-	const PlaceLevel *l = g_Instance ? Pl_Here() : NULL;
+	const PlaceLevel *l = Net_Side() == NET_INSTANCE ? Pl_Here() : NULL;
 	byte ok = 1;
 	if (!l) {
 		return 1;
@@ -438,7 +439,7 @@ byte Places_LevelInit(void) {
 	for (int i = 0; ok && i < l->ngates; i++) {
 		Pl_MakeGate(&l->gate[i]);
 	}
-	for (int i = 0; g_Instance && i < l->nnpcs; i++) {
+	for (int i = 0; Net_Side() == NET_INSTANCE && i < l->nnpcs; i++) {
 		if (l->npc[i].fixed) {
 			Pl_FixedNpc(&l->npc[i]);
 		}
@@ -446,12 +447,12 @@ byte Places_LevelInit(void) {
 	for (int i = 0; i < l->nnouse; i++) {
 		cEntity *e = World_FindEntity(l->nouse[i]);
 		int zero = 0;
-		/* a -mp2 world opens its interface on the player's client (include/scrap/uichan.h) */
-		if (e && Entity_IsType(e, TYEN_WITH_LIFE) && !(g_Mp2 && l->nouseUi[i])) {
+		/* a world opens its interface on the player's client (include/scrap/uichan.h) */
+		if (e && Entity_IsType(e, TYEN_WITH_LIFE) && !l->nouseUi[i]) {
 			Entity_VarI(e, "ArrowCanUse", &zero, 1);
 		}
 	}
-	if (ok && g_Instance && l->intraffic[0] >= 0) {
+	if (ok && Net_Side() == NET_INSTANCE && l->intraffic[0] >= 0) {
 		static const char *const nums[3] = { "N_NumTraffic", "M_NumTraffic", "H_NumTraffic" };
 		ok = Mode_Import("InTraffic");
 		for (int k = 0; ok && k < 3; k++) {
@@ -520,7 +521,7 @@ byte Places_Entrance(const char *entrance, vec3_t *pos, float *yaw) {
 }
 
 int Places_Spawns(vec3_t *pos, float *yaw, int max) {
-	const PlaceLevel *l = g_Instance ? Pl_Here() : NULL;
+	const PlaceLevel *l = Net_Side() == NET_INSTANCE ? Pl_Here() : NULL;
 	int n = 0;
 	for (int i = 0; l && i < l->nspawns && n < max; i++) {
 		n += Pl_Pos(&l->spawn[i], &pos[n], &yaw[n]);

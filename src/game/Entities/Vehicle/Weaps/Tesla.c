@@ -144,10 +144,9 @@ static void Tesla_FireNative(cAbstractFile *f) {
 	if (!n) {
 		return;
 	}
-	Rep_RewindBegin(v);
+	Rep_PlayerShot(v);
 	Entity_GetTargetAngle(v, &ang.x, dist, &target);
 	Entity_AimWeapon(v, ang.x, ang.y, &dist, &out, &target, 8);
-	Rep_RewindEnd(v);
 	byte isCar = target && Entity_IsType(target, TYEN_VEHICLE);
 	byte isLife = target && Entity_IsType(target, TYEN_WITH_LIFE);
 	if (isCar) {

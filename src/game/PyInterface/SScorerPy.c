@@ -91,11 +91,6 @@ API_FN(SScorer, Fade) {
 		ScorerFade_Start(&sc->fade, Scorer_PackColor((uint32_t)r1, (uint32_t)g1, (uint32_t)b1, (uint32_t)a1),
 			Scorer_PackColor((uint32_t)r2, (uint32_t)g2, (uint32_t)b2, (uint32_t)a2), time);
 	}
-	/* not in the original: the coop story's fades on its members' screens (include/scrap/coop.h) */
-	if (!player) {
-		const int from[4] = { r1, g1, b1, a1 }, to[4] = { r2, g2, b2, a2 };
-		Coop_Fade(from, to, time);
-	}
 	return 1;
 }
 
@@ -241,7 +236,7 @@ int Scorer_GetItemVar(int player, const char *name, const char *var, char **s, d
 	*i = 0;
 	cScorer *sc = Scorer_Get(player);
 	cScorerItem *item = sc ? cScorer_FindItem(sc, name) : NULL;
-	/* not in the original: a -mp2 instance keeps a HUD model per player; an item the current one lacks is read from the
+	/* not in the original: an instance keeps a HUD model per player; an item the current one lacks is read from the
 	 * world's scorer or a player's model that has it (DestroyPorkinsTransports' bar, made in the context of the member
 	 * who boarded, read back at a transport's death in another context) */
 	for (int k = -1; g_PresHud && !player && !item && k < PLAYERS_MAX; k++) {
@@ -360,9 +355,7 @@ API_FN(SScorer, Show) {
 	if (!sc) {
 		return 1;
 	}
-	if (g_Mp2) {
-		Pres_HudShow(sc, 1);
-	}
+	Pres_HudShow(sc, 1);
 	sc->visible = 1;
 	return Api_Build(out, "i", 1);
 }
@@ -378,9 +371,7 @@ API_FN(SScorer, Hide) {
 	if (!sc) {
 		return 1;
 	}
-	if (g_Mp2) {
-		Pres_HudShow(sc, 0);
-	}
+	Pres_HudShow(sc, 0);
 	sc->visible = 0;
 	return Api_Build(out, "i", 1);
 }

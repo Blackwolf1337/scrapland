@@ -113,9 +113,9 @@ static void FX_BankerStealRun(cEntity *thief, cEntity *victim) {
 	}
 }
 
-/* the effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_BankerSteal(cEntity *thief, cEntity *victim) {
-	if (g_Mp2 && thief && victim) {
+	if (thief && victim) {
 		Pres_FxEnt(PRES_FX_STEAL, thief->name, victim->name, 0.0f, 0, NULL);
 	}
 	g_PresIn++;

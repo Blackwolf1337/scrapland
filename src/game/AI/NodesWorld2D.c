@@ -16,6 +16,7 @@
 #include "scrap/scrapmain.h"
 #include "scrap/scrapworld.h"
 #include "scrap/staticinit.h"
+#include "scrap/viewers.h"
 
 #define CNODESWORLD2D_VFTABLE (&CNodesWorld2D_vftable)
 #define g_NW2DShowNode (GVar_ShowInfoRegAI.value.i)	/* the node the debug view shows, -1 none */
@@ -1004,6 +1005,17 @@ void CNodesWorld2D_GetPointsVis(CNodesWorld2D *self, const vec3_t *pos, const ve
 
 	CHECK(distMin <= distMax);
 	*count = 0;
+	/* not in the original: on an instance a point out of the box of the graph's grid has no points (the grid's lookup
+	 * failed its check and ended the instance: an NPC of Press under the level's floor lost its path, coop chapters 86
+	 * and 93 of stage 10); single player's points stay in the box */
+	if (Viewers_Server() && !NodesWorld_InGrid(w, pos)) {
+		static int out;
+		if (++out <= 5 || out % 1000 == 0) {
+			Con_Printf("instance: no visible points at %.0f %.0f %.0f, out of the graph's grid (%d so far)\n", (double)pos->x,
+				(double)pos->y, (double)pos->z, out);
+		}
+		return;
+	}
 	const vec3_t *cs = GridElems_GetCellSize(w->sup.grid, &tmp);
 	if (cs->x * cs->x + cs->y * cs->y + cs->z * cs->z >= distMin * distMin) {
 		cNWIntList *cell;

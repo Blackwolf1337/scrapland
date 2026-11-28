@@ -26,6 +26,7 @@
 #include <limits.h>
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/script.h"
 #include "scrap/players.h"
 #include "scrap/scriptmodes.h"
@@ -728,7 +729,7 @@ static byte Elv_NextLevel(const nativeVal_t *name, const nativeVal_t *el, const 
 	modeVals_t t = { .n = 0 };
 	nativeVal_t *map = Mode_V(&t), *level = Mode_V(&t), *path = Mode_V(&t), *tail = Mode_V(&t), *spawn = Mode_V(&t);
 	nativeVal_t *act = Mode_V(&t);
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		nativeVal_t *rider = Mode_V(&t);
 		byte ok = LvN_Item(lel, 0, rider) && PORT_OWN(Elevator, UnlinkFromElevator, NULL, "v", name) &&
 			Mode_Import("Init") && Elv_Opt(lel, 1, map) && LvN_ModGet("Init", "Path", path) &&
@@ -927,7 +928,7 @@ static byte Elv_UnlinkIn(const nativeVal_t *name) {
 static int Elv_RiderEnter(const nativeVal_t *name) {
 	nativeVal_t linked = { 0 }, rg = { 0 }, rider = { 0 };
 	cEntity *e = NULL;
-	if (!Players_Net()) {
+	if (Net_Side() != NET_INSTANCE) {
 		return Players_Current();
 	}
 	if (Dr_G(ELV, "LinkedElevator", &linked) && Mode_Sub(&linked, name, &rg) && LvN_Item(&rg, 0, &rider) &&
@@ -947,7 +948,7 @@ static int Elv_RiderEnter(const nativeVal_t *name) {
 static int Elv_RiderGone(const nativeVal_t *name) {
 	nativeVal_t linked = { 0 }, rg = { 0 }, rider = { 0 };
 	int gone = 0;
-	if (Players_Net() && Dr_G(ELV, "LinkedElevator", &linked) && Mode_Sub(&linked, name, &rg) && LvN_Item(&rg, 0, &rider) &&
+	if (Net_Side() == NET_INSTANCE && Dr_G(ELV, "LinkedElevator", &linked) && Mode_Sub(&linked, name, &rg) && LvN_Item(&rg, 0, &rider) &&
 		rider.type == NV_STR) {
 		gone = !World_FindEntity(Native_Text(&rider));
 	}
@@ -1140,7 +1141,7 @@ static byte Elv_PlayerCreatedElevator(void) {
 	/* the instance runs this step for each player that joins (include/scrap/initsteps.h): its arrival's place is the
 	 * travel's (Travel_Admit, Elevator_Arrive) and the coop story's first launch comes with its first member
 	 * (Elevator_FirstMember) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		return Mode_Done(&t, 1);
 	}
 	if (!Mode_Import("Init")) {

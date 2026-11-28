@@ -269,7 +269,7 @@ static byte cFollowCamEntity_VarF(cEntity *self, const char *name, double *d, in
 			float v = (float)*d;
 			fc->camDist = v;
 			fc->dist = v;
-			/* not in the original: a player's camera of a -mp2 instance tells its client */
+			/* not in the original: a player's camera of an instance tells its client */
 			NetScene_CamVar(self, name, *d, NULL);
 		} else {
 			*d = fc->camDist;

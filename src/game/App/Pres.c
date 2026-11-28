@@ -1,5 +1,5 @@
 /*
- * The presentation interface (stage 3.4, -mp2), see include/scrap/pres.h: the records of the instance's presentation
+ * The presentation interface (stage 3.4), see include/scrap/pres.h: the records of the instance's presentation
  * calls to their audience, the client's side that plays them through the same sinks, the HUD models of the players,
  * the audit of calls without a route and of sounds played twice. Not in the original.
  */
@@ -44,6 +44,7 @@
 #include "scrap/world.h"
 
 #include "../Global/testchannel.h"
+#include "game/App/NetInt.h"
 
 #define PRES_BUF 4096				/* the records of one player before they are sent */
 #define PRES_REC 4000				/* the longest record (a state of the PvP modes with all members) */
@@ -69,7 +70,7 @@ static const char *const pres_opNames[PRES_O_COUNT] = { "?", "soundat", "sound3d
 	"cinema", "actionset", "hudadd", "hudclear", "hudshow", "hudset", "talk", "itemsnd", "scene", "sceneend", "campath",
 	"fxcall", "gvar", "charres", "time", "camvar", "savevar", "faction", "arena" };
 
-/* a voice of a -mp2 instance's model: nothing plays, the file's length and the time it started give what the scripts
+/* a voice of an instance's model: nothing plays, the file's length and the time it started give what the scripts
  * read (VoiceRemain), the text what the talk voice's checks read */
 typedef struct PresVoice {
 	char text[0x80];
@@ -165,7 +166,7 @@ static byte Pres_Trace(void) {
 }
 
 byte Pres_Out(void) {
-	return g_Mp2 && g_Instance && !g_PresIn && !g_PresDerived;
+	return g_Instance && !g_PresIn && !g_PresDerived;
 }
 
 void Pres_Status(tcBuf *b) {
@@ -173,8 +174,8 @@ void Pres_Status(tcBuf *b) {
 	for (int i = 0; i < PLAYERS_MAX; i++) {
 		models += pres.made[i];
 	}
-	TC_Addf(b, "pres: %s, %u bytes, %u cut, %d HUD models, %u effect records held\n", !g_Mp2 ? "off" : g_Instance ?
-		"instance" : "client", pres.bytes, pres.cut, models, pres.held);
+	TC_Addf(b, "pres: %s, %u bytes, %u cut, %d HUD models, %u effect records held\n", g_Instance ? "instance" :
+		g_Watch ? "client" : "off", pres.bytes, pres.cut, models, pres.held);
 	if (pres.lastText[0]) {
 		TC_Addf(b, "last text\t%s\n", pres.lastText);
 	}
@@ -188,7 +189,7 @@ void Pres_Status(tcBuf *b) {
 /* ---- instance: the audience and the records ---- */
 
 void Pres_Init(void) {
-	g_PresHud = g_Mp2 && g_Instance;
+	g_PresHud = g_Instance;
 	if (g_PresHud) {
 		Scorer_TalkModels();
 	}
@@ -347,7 +348,7 @@ void Pres_Flush(Net2Host *host) {
 
 presSaved_t Pres_SimScript(void) {
 	presSaved_t s = { g_PresDerived, pres.own };
-	if (g_Mp2 && g_Instance) {
+	if (g_Instance) {
 		g_PresDerived = 0;
 		pres.own = -1;
 	}
@@ -355,7 +356,7 @@ presSaved_t Pres_SimScript(void) {
 }
 
 void Pres_SimScriptEnd(presSaved_t saved) {
-	if (g_Mp2 && g_Instance) {
+	if (g_Instance) {
 		g_PresDerived = saved.derived;
 		pres.own = saved.own;
 	}
@@ -611,7 +612,7 @@ void Pres_Census(const char *what, const char *name, const vec3_t *pos) {
 	/* the audit keeps the prefix as it is given (no copy): literals */
 	byte snd = !strcmp(what, "snd");
 	NetAudit_Name(NA_CENSUS, snd ? "snd.name:" : "debris.name:", name);
-	if (!g_Mp2 || !g_Instance) {
+	if (!g_Instance) {
 		return;
 	}
 	for (int k = Viewers_Count() - 1; k >= 0; k--) {
@@ -947,9 +948,9 @@ void Pres_ShipExplosion(const vec3_t *pos, const vec3_t *vel, float scale, float
 
 void Pres_FxEnt(int kind, const char *a, const char *b, float f, int i, const vec3_t *v) {
 	const vec3_t zero = { 0.0f, 0.0f, 0.0f };
-	cEntity *e = World_FindEntity(b && *b && kind != PRES_FX_EMBEDDED ? b : a);
+	cEntity *e = Pres_Out() ? World_FindEntity(b && *b && kind != PRES_FX_EMBEDDED ? b : a) : NULL;
 	vec3_t pos;
-	if (!Pres_Out() || !e) {
+	if (!e) {
 		return;
 	}
 	/* the embedded effect is the entity's state from now on: a journal entry (a player that gets the entity later
@@ -1172,7 +1173,7 @@ static uint32_t Pres_Hash(const char *s) {
 }
 
 void Pres_ClientSound(const char *name) {
-	if (!g_Mp2 || g_Instance || !g_Watch || !name || g_PresDerived) {
+	if (g_Instance || !g_Watch || !name || g_PresDerived) {
 		return;
 	}
 	/* 0 the client's own, 1 a sound record, 2 inside another record, 3 a replica's journal effect (two of these of a
@@ -1221,12 +1222,12 @@ void Pres_ClientSound(const char *name) {
 }
 
 cEntity *Pres_EventEnt(const char *name) {
-	return g_Mp2 && !g_Instance && g_Watch ? ReplicaEnt_Find(name) : World_FindEntity(name);
+	return g_Watch ? ReplicaEnt_Find(name) : World_FindEntity(name);
 }
 
 byte Pres_ClientMissing(const char *what, const char *name) {
 	char key[128];
-	if (!g_Mp2 || g_Instance || !g_Watch) {
+	if (g_Instance || !g_Watch) {
 		return 0;
 	}
 	if (what) {
@@ -1532,6 +1533,8 @@ static void Pres_Play(int op, NetRepReader *r) {
 		float time = Pres_EndTime(Pres_GetFloat(r));
 		NetRep_GetStr(r, s2, sizeof(s2));
 		if (!r->bad) {
+			/* the coop instance's key tokens as this client's keys (include/scrap/coop.h) */
+			Coop_ClientKeys(name, sizeof(name));
 			Scorer_SetMsgText(name, time, s2);
 		}
 		break;
@@ -1540,6 +1543,7 @@ static void Pres_Play(int op, NetRepReader *r) {
 		NetRep_GetStr(r, name, sizeof(name));
 		float time = Pres_EndTime(Pres_GetFloat(r));
 		if (!r->bad) {
+			Coop_ClientKeys(name, sizeof(name));
 			Scorer_SetLabelText(name, time);
 		}
 		break;
@@ -1549,6 +1553,7 @@ static void Pres_Play(int op, NetRepReader *r) {
 		float time = Pres_GetFloat(r);
 		int cr = NetRep_GetSVar(r), cg = NetRep_GetSVar(r), cb = NetRep_GetSVar(r);
 		if (!r->bad) {
+			Coop_ClientKeys(name, sizeof(name));
 			Scorer_SetSpeechText(name, time, cr, cg, cb);
 		}
 		break;

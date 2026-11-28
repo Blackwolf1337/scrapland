@@ -3,6 +3,7 @@
  * move in 0.05 s steps, or the carrier of an effect cObjElementFX), see include/scrap/scrap.h. The list at 0x0 holds
  * the free debris (cDebrisSys_FreeActive frees it), the one at 0x4 the dropped ones (cDebrisSys_FreeIdle).
  */
+#include "scrap/game.h"
 #include "scrap/gvar.h"
 #include "scrap/console.h"
 #include "scrap/fxcountermeasures.h"
@@ -214,11 +215,9 @@ const char *g_DebrisSite;
 void cDebrisSys_Drop_(cDebrisSys *sys, cDebris *d) {
 	NetAudit_Site(NA_DEBRIS, "debris.drop");
 	Pres_Census("debris", sys->name, &d->drop[0]);
-	if (g_Mp2) {
-		Pres_NoRoute(NA_DEBRIS, "pres.unforwarded:debris:", g_DebrisSite ? g_DebrisSite : "?");
-		if (g_Watch && !g_PresIn && !g_PresDerived) {
-			NetAudit_Func(NA_DEBRIS, "pres.local:debris:", g_DebrisSite ? g_DebrisSite : "?");
-		}
+	Pres_NoRoute(NA_DEBRIS, "pres.unforwarded:debris:", g_DebrisSite ? g_DebrisSite : "?");
+	if (Net_Side() == NET_CLIENT && !g_PresIn && !g_PresDerived) {
+		NetAudit_Func(NA_DEBRIS, "pres.local:debris:", g_DebrisSite ? g_DebrisSite : "?");
 	}
 	float t;
 
@@ -490,7 +489,7 @@ void cDebrisSys_SetName(cDebrisSys *sys, const char *name) {
 void cDebrisSys_Update(cDebrisSys *sys, float dt) {
 	cDebris *d;
 
-	/* not in the original: the elements' own steps are presentation (a -mp2 client runs the dropped element itself:
+	/* not in the original: the elements' own steps are presentation (a client runs the dropped element itself:
 	 * the gear missile's thunder was played twice, include/scrap/pres.h) */
 	Pres_Derive();
 	sys->time = dt + sys->time;

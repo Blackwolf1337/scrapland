@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "scrap/coop.h"
+#include "scrap/game.h"
 #include "scrap/players.h"
 #include "scrap/scrap.h"
 #include "game/Script/levels/Levels.h"
@@ -402,7 +403,7 @@ static byte Se_AtI(const char *var, long i, nativeVal_t *out) {
 /* IsEditingMultiplayer(): the editor of a network game (or of the ShipEdit level): Init.isShipEdit, else
  * Scrap.GetNetFlags() != (0, 0, 0) */
 static byte Se_IsEditingMultiplayer(nativeVal_t *out) {
-	/* not in the original: the editor of a -mp2 instance on its player's client prices as single player's (the
+	/* not in the original: the editor of an instance on its player's client prices as single player's (the
 	 * instance checks the prices: include/scrap/uichan.h) */
 	if (Ui_ClientIn(UI_K_SHIPEDIT)) {
 		Native_SetInt(out, 0);
@@ -444,7 +445,7 @@ static byte Se_RustyOnPlatform(const nativeVal_t *rusty, nativeVal_t *out) {
 
 /* rusty and RustyOnPlatform(rusty): 1, 0, -1 */
 static int Se_RustyOn(const nativeVal_t *rusty) {
-	/* not in the original: the editor of a -mp2 instance on its player's client leaves Rusty to the instance (he is
+	/* not in the original: the editor of an instance on its player's client leaves Rusty to the instance (he is
 	 * its character, include/scrap/uichan.h) */
 	if (!Native_True(rusty) || Ui_ClientIn(UI_K_SHIPEDIT)) {
 		return 0;
@@ -1473,7 +1474,7 @@ static byte Se_CreateShipFromSaveVar(const nativeVal_t *cad, const nativeVal_t *
 	if (!ok || mp < 0) {
 		/* not in the original: on an instance a ship left half made (a model without values in the level) goes, the
 		 * error kept (its update would read its missing weapons) */
-		if (Native_True(out) && Players_Net()) {
+		if (Native_True(out) && Net_Side() == NET_INSTANCE) {
 			nativeErr_t err;
 			Native_ErrFetch(&err);
 			Mode_VDel(out);
@@ -1723,9 +1724,9 @@ static byte Se_NextPrev(int id, byte on) {
 /* EnterEditShipMenu(id, control): the editor opens (from the main menu it loads the ShipEdit level first) */
 static byte Se_EnterEditShipMenu(int id) {
 	static const char *const mods[] = { "Menu", HT, "EnginesTab", "WeaponsTab", "HullTab" };
-	/* not in the original: on a -mp2 instance the editor opens on the player's client (include/scrap/uichan.h), the
+	/* not in the original: on an instance the editor opens on the player's client (include/scrap/uichan.h), the
 	 * coop story's editor on the member's client (include/scrap/coop.h) */
-	if (Ui_ShipEdit() || Coop_ShipEditOpen()) {
+	if (Ui_ShipEdit()) {
 		return 1;
 	}
 	static const char *const tabNames[] = { "Hangar", "Engines", "Weapons", "Hull" };
@@ -1910,12 +1911,11 @@ static byte Se_ExitEditShipMenu(int id, const nativeVal_t *control) {
 	if (!ok) {
 		return Mode_Done(&t, 0);
 	}
-	/* not in the original: the hangar of a -mp2 client's editor to its instance, which runs the editor's end there
+	/* not in the original: the hangar of a client's editor to its instance, which runs the editor's end there
 	 * (include/scrap/uichan.h); the hangar of a coop client's editor to its instance (include/scrap/coop.h) */
 	if (Ui_ClientHangar(UI_K_SHIPEDIT)) {
 		return Mode_Done(&t, PORT_CALL(Menu, BackToGame, NULL, "iv", (long)id, control));
 	}
-	Coop_ClientShipEdited();
 	c = LvN_GTrue(SE, "EndShipEditCallBack");
 	if (c > 0) {
 		nativeVal_t ca[2];

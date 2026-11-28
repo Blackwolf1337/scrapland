@@ -525,13 +525,12 @@ static void Vulcan_FireNative(cAbstractFile *f) {
 	ang.y = Veh(v)->autoAim.ay;
 	ang.z = 0.0f;
 	dist = g_VulcanRange;
-	/* a player's shot of the headless instance hits what its client saw (include/scrap/play.h) */
-	Rep_RewindBegin(v);
+	/* a player's shot of the headless instance is counted (include/scrap/play.h) */
+	Rep_PlayerShot(v);
 	Entity_GetTargetAngle(v, &ang.x, dist, &target);
 	Entity_AimWeapon(v, ang.x, ang.y, &dist, &out, &target, 8);
 	byte isCar = target && Entity_IsType(target, TYEN_VEHICLE);
 	byte isLife = target && Entity_IsType(target, TYEN_WITH_LIFE);
-	Rep_RewindEnd(v);
 	if (isCar) {
 		cVehicleAttack_ShotAt(Veh_HitInfo(v), target->name, 1);
 	} else {

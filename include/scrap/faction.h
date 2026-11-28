@@ -17,10 +17,10 @@
  * heals, loans, bounties, permits, photos, deliveries) and it starts at the faction's jail dummy after a death in the
  * office level. The state text of a player (include/scrap/coord.h) gets the keys faction, rank, deeds, char, wanted,
  * bounty (+ bountyends), debt, permit and job: they go with the travels and persist in the coordinator's store.
- * The abilities come from the client as requests (FACTION_MSG_REQ on the reliable channel), the instance checks them
- * (member, rank, place, cooldown) and answers with notices; the client gets its faction, rank, wanted level, keys and
- * ability state in FACTION_MSG_STATUS when they change, the effects of abilities (FACTION_ST_FX) and the headlines of
- * the players' deeds (FACTION_ST_NEWS).
+ * The abilities come from the client as keys of the UI channel (UI_C_KEY, include/scrap/uichan.h), the instance checks
+ * them (member, rank, place, cooldown) and answers with notices; the client gets its faction, rank, wanted level, keys
+ * and ability state in FACTION_MSG_STATUS when they change and the headlines of the players' deeds (FACTION_ST_NEWS),
+ * as records of the presentation interface (PRES_O_FACTION, include/scrap/pres.h).
  * Police: siren (NETREP_FL_SIREN: flashes and sound on every client, traffic gives way), armour (Gear body), arrest
  * of a wanted player within reach (fine, reward, jail travel), backup, the ship of the rank.
  * Bishops: heal another player (sell life: the healed pays the healer), the green ray (damage in front), revive a
@@ -40,12 +40,9 @@
  * player with a bounty, members of hostile factions (-factionpvp:1, the default) may hurt each other; members of the
  * same or friendly factions may not; else -pvp. Abilities on other players that harm follow the same rule.
  *
- * The state of a player (FactionPlayer) is part of its context (include/scrap/players.h, cPlayer.fac). A -mp2 world
- * (include/scrap/repent.h) sends the status, the notices and the headlines as records of the presentation interface
- * (PRES_O_FACTION, include/scrap/pres.h), plays the effects of the abilities through their own sinks (the players
- * near see them as single player plays them), and takes the keys through the UI channel (UI_C_KEY,
- * include/scrap/uichan.h); the old path keeps FACTION_MSG_REQ and FACTION_MSG_STATUS. The look of a member (its class,
- * its ship's model and pilot) is in the entities' journals, the siren in the snapshot's flags.
+ * The state of a player (FactionPlayer) is part of its context (include/scrap/players.h, cPlayer.fac). The effects of
+ * the abilities play through their own sinks (the players near see them as single player plays them). The look of a
+ * member (its class, its ship's model and pilot) is in the entities' journals, the siren in the snapshot's flags.
  *
  * Client (-join, -play): the free actions QMsg1..QMsg6 of the Racer set (F2..F7 by default; read whatever action set
  * is on) are the keys of the player's faction (join first). Lines of text show the faction, the rank, the keys, the
@@ -68,7 +65,7 @@
 #define FACTION_ROUTES 16			/* courier targets */
 #define FACTION_NONE (-1)
 
-/* the abilities (FACTION_MSG_REQ); a faction's keys are join and its abilities in the order of the table, then the
+/* the abilities (UI_C_KEY); a faction's keys are join and its abilities in the order of the table, then the
  * common ones while keys are left */
 enum {
 	FA_JOIN, FA_SIREN, FA_ARMOUR, FA_ARREST, FA_BACKUP, FA_SHIP,
@@ -289,7 +286,6 @@ extern const char g_FactionTableText[];
 
 /* ---- the game (src/game/App/Faction.c) ---- */
 
-#define FACTION_MSG_REQ 'F'			/* client -> instance: u8 ability */
 #define FACTION_MSG_STATUS 'G'		/* instance -> client: u8 kind (FACTION_ST_), then its fields */
 enum { FACTION_ST_STATE, FACTION_ST_NOTICE, FACTION_ST_FX, FACTION_ST_NEWS };
 /* the effects of FACTION_ST_FX (u8 kind, u16 slot + 1 of the one that acts, of the other; 0 none) */
@@ -311,7 +307,7 @@ const char *Faction_ModeName(void);
 /* the state of player i from its ticket's text (NULL: a new player); its keys into the text */
 void Faction_Admit(int i, const char *state, int len);
 void Faction_State(int i, char *state, int *len, int cap);
-/* a key of player i (-mp2: the UI channel's UI_C_KEY, include/scrap/uichan.h): ability a checked and run in its
+/* a key of player i (the UI channel's UI_C_KEY, include/scrap/uichan.h): ability a checked and run in its
  * context, the answer a notice */
 void Faction_Key(int i, int a);
 /* the class player i spawns as; the pilot of the ships it takes (its faction's, else P_Dtritus) */
@@ -333,8 +329,6 @@ byte Faction_SpawnPlace(int i, void *pos, float *yaw);
 uint64_t Faction_DownedTicks(int i);
 /* player i's input of a tick before it steps: none while asleep; the use button on a desk joins or leaves */
 void Faction_Input(int i, struct cEntity *e, struct NetRepInput *in);
-/* a client's message on the reliable channel; 1 when it was a faction request */
-byte Faction_Message(struct Net2Host *host, int conn, const uint8_t *data, int size);
 /* each tick after the frame: the crimes, the siren, the wanted levels, bullet times, sleepers, loans, jobs, hired
  * ships, the status to the clients */
 void Faction_Tick(struct Net2Host *host, uint64_t tick);

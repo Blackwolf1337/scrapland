@@ -1,9 +1,9 @@
 /*
  * The coop story of a world on the instance: the party's save variables (the story's sync with the coordinator), the
  * party (its mission's member, money, death, the members' places, the boarding callbacks, a member's join), the
- * mission level changes as travel, see include/scrap/coop.h; the rules of data/coop/rules.def (Party.c). The old
- * path's forwarding and menus are in CoopOld.c, its client in CoopClient.c, the automatic test player in CoopTest.c.
- * Not in the original.
+ * mission level changes as travel, the instance's side of the scenes, talks and the conversor, and a member's client:
+ * its copy of the story, the notices, the leader key, the tests' answers of the UI channel; see include/scrap/coop.h.
+ * The rules of data/coop/rules.def are Party.c's, the automatic test player is CoopTest.c. Not in the original.
  */
 #include <math.h>
 #include <stdio.h>
@@ -53,6 +53,7 @@
 #include "scrap/text.h"
 #include "scrap/texts.h"
 #include "scrap/travel.h"
+#include "scrap/uichan.h"
 #include "scrap/vehicleattack.h"
 #include "scrap/vehicleentity.h"
 #include "scrap/walkcharentity.h"
@@ -72,7 +73,7 @@
 #define CP_ENTRY "Coop.Entry."
 #define CP_PURSE "Coop.Money"		/* the party's money, a counter of the story (Cp_Purse) */
 
-CoopState g_Coop = { .scene = -1, .loading = -1, .conv = -1, .missionPlayer = -1, .pilot = -1 };
+CoopState g_Coop = { .conv = -1, .missionPlayer = -1, .pilot = -1 };
 
 static void Cp_SetMissionPlayer(int i);
 static void Cp_Reset(const char *map);
@@ -100,7 +101,7 @@ byte Coop_ParseParam(const char *param, const char *ext) {
 }
 
 byte Coop_On(void) {
-	return g_Instance && g_Coop.on;
+	return Net_Side() == NET_INSTANCE && g_Coop.on;
 }
 
 byte Coop_Asked(void) {
@@ -165,7 +166,7 @@ void Coop_SaveVarChanged(const char *name, const char *old, byte inc) {
 		return;
 	}
 	/* the member that sets the next mission is its member */
-	if (g_Instance && !strcmp(name, "Mission.Library") && Players_Current() != PLAYERS_NONE) {
+	if (Net_Side() == NET_INSTANCE && !strcmp(name, "Mission.Library") && Players_Current() != PLAYERS_NONE) {
 		Cp_SetMissionPlayer(Players_Current());
 	}
 	int i = Cp_DirtyAt(name);
@@ -185,7 +186,7 @@ void Coop_SaveVarChanged(const char *name, const char *old, byte inc) {
 
 void Coop_LevelChar(const char *level) {
 	const char *s = level ? strrchr(level, '/') : NULL;
-	const char *lc = level && (g_Instance || g_Coop.world) ? MissionMaker_Char(s ? s + 1 : level) : NULL;
+	const char *lc = level && (Net_Side() == NET_INSTANCE || g_Coop.world) ? MissionMaker_Char(s ? s + 1 : level) : NULL;
 	if (lc && strcmp(lc, "Dtritus")) {
 		SaveVar_Set("Char", lc);
 		Con_Printf("coop: the level's start with its own character %s\n", lc);
@@ -193,7 +194,7 @@ void Coop_LevelChar(const char *level) {
 }
 
 void Coop_EnterChar(int i) {
-	if (!Coop_On() || !g_Instance || !g_Mp2 || i < 0 || i >= PLAYERS_MAX) {
+	if (!Coop_On() || Net_Side() != NET_INSTANCE || i < 0 || i >= PLAYERS_MAX) {
 		return;
 	}
 	if (g_Coop.levelChar[0]) {
@@ -207,7 +208,7 @@ void Coop_EnterChar(int i) {
 
 void Coop_SetChar(const char *cls) {
 	SaveVar_Set("Char", cls);
-	if (!Coop_On() || !g_Instance || !g_Mp2) {
+	if (!Coop_On() || Net_Side() != NET_INSTANCE) {
 		return;
 	}
 	int cur = Players_Current();
@@ -409,23 +410,12 @@ void Coop_Pass(void) {
 			Scorer_TalkTick(1.0f / INSTANCE_TICK_HZ);
 		}
 		Scorer_Tick(0);
-		if (g_Coop.conv >= 0 && g_Coop.convAsked && Rep_PlayerConn(g_Coop.conv) < 0) {
-			/* the member left with the conversor's interface open: as its Escape */
-			Cp_ConvPicked(g_Coop.conv, "");
-		}
 		Cp_Purse();
 		if (g_Coop.failAt > 0.0 && Instance_Time() >= g_Coop.failAt) {
 			g_Coop.failAt = 0.0;
 			Cp_Reset(Instance_Level());
 		}
 		Cp_Send();
-		/* the old path's forwarding (CoopOld.c); -mp2: the answers are the members' input (Speech.c), the HUD and the
-		 * targets' marks go by pres.h and the replicas */
-		if (!g_Mp2) {
-			Cp_TellOptions();
-			Cp_TellTargets();
-			Cp_TellScorer();
-		}
 		if (g_Coop.ncdirty || g_Coop.coverflow) {
 			Cp_TellStory(-1, g_Coop.coverflow);
 			g_Coop.ncdirty = 0;
@@ -494,57 +484,16 @@ void Cp_ToLeader(int i) {
 }
 
 byte Coop_Message(Net2Host *host, int conn, const uint8_t *data, int size) {
-	char ent[CP_NAME];
-	NetRepReader r;
 	(void)host;
 	if (!Coop_On() || size < 2 || data[0] != COOP_MSG) {
 		return 0;
 	}
 	int i = Rep_ConnPlayer(conn);
-	NetRepReader_Init(&r, data + 2, size - 2);
 	if (i < 0 || i >= PLAYERS_MAX) {
 		return 1;
 	}
-	if (data[1] == COOP_C_ANSWER) {
-		int kind = (int)NetRep_GetU8(&r);
-		if (r.bad || !kind || kind != g_Coop.pl[i].menu) {
-			return 1;
-		}
-		g_Coop.pl[i].menu = 0;
-		if (kind == COOP_MENU_SHIPEDIT) {
-			Cp_ShipEdited(i, &r);
-			return 1;
-		}
-		if (kind == COOP_MENU_SPUTNIK) {
-			Cp_SputnikDone(i, &r);
-			return 1;
-		}
-		if (kind == COOP_MENU_CONV) {
-			NetRep_GetStr(&r, ent, sizeof(ent));
-			if (!r.bad && i == g_Coop.conv) {
-				Cp_ConvPicked(i, ent);
-			}
-			return 1;
-		}
-		int yes = (int)NetRep_GetU8(&r);
-		if (!r.bad) {
-			Con_Printf("coop: player %d answers %s\n", i, yes ? "yes" : "no");
-			Cp_MenuFunc(i, yes ? g_Coop.pl[i].yes : g_Coop.pl[i].no);
-		}
-	} else if (data[1] == COOP_C_LEADER) {
+	if (data[1] == COOP_C_LEADER) {
 		Cp_ToLeader(i);
-	} else if (data[1] == COOP_C_CHOICE) {
-		NetRep_GetStr(&r, ent, sizeof(ent));
-		int k = (int)NetRep_GetU8(&r);
-		cEntity *t = r.bad ? NULL : World_FindEntity(ent);
-		if (!t || !Entity_IsType(t, TYEN_WITH_LIFE) || k >= WLife(t)->arrow.nOpt) {
-			return 1;
-		}
-		Str_Copy(g_Coop.pl[i].choiceEnt, ent, CP_NAME);
-		g_Coop.pl[i].choice = k;
-		/* shown at once on the arrow (the others near it see the same as in the single player) */
-		WLife(t)->arrow.iOpt = k;
-		Con_Printf("coop: player %d chooses option %d of %s (%s)\n", i, k, ent, cArrowIndicator_GetOpt(&WLife(t)->arrow, k));
 	}
 	return 1;
 }
@@ -1044,7 +993,7 @@ byte Coop_UseAny(cEntity *t) {
 void Coop_Spawned(cEntity *e) {
 	if (Coop_On() && NetPl_Kind(e) == NETREP_CHAR) {
 		WChar(e)->listenOn = 1;
-		/* a talk turns the camera of view 0 too (the world's; -mp2: a player's context has its own camera of view 0,
+		/* a talk turns the camera of view 0 too (the world's; a player's context has its own camera of view 0,
 		 * made by its join's steps) */
 		Coop_SceneCamera();
 	}
@@ -1269,7 +1218,6 @@ static void Cp_ScenePlayer(int i) {
 }
 
 void Coop_Joined(int i) {
-	static uint8_t buf[CP_SCENE_MSG];
 	nativeVal_t h;
 	if (!Coop_On()) {
 		return;
@@ -1277,7 +1225,6 @@ void Coop_Joined(int i) {
 	/* the client's copy of the story for its next level starts */
 	Cp_TellStory(i, 1);
 	Cp_TellGone(i);
-	g_Coop.pl[i].menu = 0;
 	g_Coop.pl[i].held[0] = 0;
 	int nhud;
 	const char *const *hud = Party_RuleList("hud", &nhud);
@@ -1292,13 +1239,9 @@ void Coop_Joined(int i) {
 		Cp_ScenePlayer(i);
 		Elevator_FirstMember();
 	}
-	/* an empty list of options: the client knows it plays the coop story (its keys) */
-	uint8_t none[16];
-	NetRepBuf nw;
-	NetRepBuf_Init(&nw, none, sizeof(none));
-	Cp_OptionsMsg(&nw, NULL);
-	g_Coop.pl[i].sentSize = 0;
-	Cp_ToClient(i, none, nw.size);
+	/* an empty story message: the client knows it plays the coop story (its leader key) */
+	const uint8_t none[4] = { COOP_MSG, COOP_Y_STORY, 0, 0 };
+	Cp_ToClient(i, none, sizeof(none));
 	if (!g_Coop.inScene) {
 		return;
 	}
@@ -1309,10 +1252,6 @@ void Coop_Joined(int i) {
 		Native_ErrPrint();
 	}
 	Native_Free(&h);
-	int size = g_Mp2 ? 0 : Cp_SceneMsg(buf, sizeof(buf));
-	if (size) {
-		Cp_ToClient(i, buf, size);
-	}
 	NetScene_Joined(i);
 	Con_Printf("coop: player %d came in during scene %s: it plays on its client too\n", i, g_Coop.sceneCls);
 }
@@ -1322,8 +1261,8 @@ byte Coop_SceneHolds(void) {
 }
 
 byte Coop_Holds(int i) {
-	return Coop_On() && (g_Coop.inScene || (i >= 0 && i < PLAYERS_MAX && (g_Coop.pl[i].menu == COOP_MENU_SHIPEDIT ||
-		g_Coop.pl[i].menu == COOP_MENU_SPUTNIK || Sputniks_CoopHolds(i) || g_Coop.pl[i].held[0])));
+	return Coop_On() && (g_Coop.inScene || (i >= 0 && i < PLAYERS_MAX && (Sputniks_CoopHolds(i) ||
+		g_Coop.pl[i].held[0])));
 }
 
 int Coop_HeldPlayer(cEntity *e) {
@@ -1411,7 +1350,6 @@ void Coop_SceneEnding(void) {
 		return;
 	}
 	g_Coop.endingSerial = g_Coop.serial;
-	g_Coop.endingTable = g_Coop.scene;
 	Str_Copy(g_Coop.endingCls, g_Coop.sceneCls, sizeof(g_Coop.endingCls));
 	/* the scene's member (hidden by the scene its entity is no player found: its connection counts) for the end and its
 	 * callback, until Coop_SceneEnd */
@@ -1422,24 +1360,14 @@ void Coop_SceneEnding(void) {
 }
 
 void Coop_SceneEnd(void) {
-	uint8_t buf[128];
-	NetRepBuf w;
 	if (!Coop_On() || !g_Coop.inScene || g_Coop.endingSerial == 0) {
 		return;
-	}
-	if (g_Coop.endingTable >= 0 && !g_Mp2) {
-		NetRepBuf_Init(&w, buf, sizeof(buf));
-		NetRep_PutU8(&w, COOP_MSG);
-		NetRep_PutU8(&w, COOP_Y_SCENEEND);
-		NetRep_PutStr(&w, g_Coop.endingCls);
-		Cp_ToAll(buf, w.size);
 	}
 	Con_Printf("coop: scene %s ended\n", g_Coop.endingCls);
 	/* the callback started the next scene: that one plays on */
 	if (g_Coop.serial == g_Coop.endingSerial) {
 		Cp_Gather();
 		g_Coop.inScene = 0;
-		g_Coop.scene = -1;
 		Input_SelectActionSetNamed("");
 	}
 	g_Coop.endingSerial = 0;
@@ -1447,22 +1375,6 @@ void Coop_SceneEnd(void) {
 }
 
 /* ---- the texts and voices of the scripts ---- */
-
-/* to member s and the members within COOP_HEAR of it (s none: to all) */
-void Cp_ToNear(int s, const uint8_t *buf, int size) {
-	cEntity *se = s >= 0 && s < PLAYERS_MAX ? Players_Get(s) : NULL;
-	for (int i = 0; i < PLAYERS_MAX; i++) {
-		cEntity *e = Players_Get(i);
-		if (Rep_PlayerConn(i) < 0 || (!e && i != s)) {
-			continue;
-		}
-		float dx = se && e ? e->pos.x - se->pos.x : 0.0f, dy = se && e ? e->pos.y - se->pos.y : 0.0f;
-		float dz = se && e ? e->pos.z - se->pos.z : 0.0f;
-		if (i == s || dx * dx + dy * dy + dz * dz <= COOP_HEAR * COOP_HEAR) {
-			Cp_ToClient(i, buf, size);
-		}
-	}
-}
 
 /* the mission's member here: the one bound when the story's mission changed last, else the first member that came
  * while it was gone (the one that traveled to the mission's level); -1 */
@@ -1491,4 +1403,448 @@ static void Cp_SetMissionPlayer(int i) {
 		g_Coop.missionJoined = Players_Joined(i);
 		Con_Printf("coop: player %d is the mission's member here\n", i);
 	}
+}
+
+/* ---- the scenes, the talks and the conversor on the instance ---- */
+
+#define COOP_CAM "CoopCam"
+
+void Coop_SceneCamera(void) {
+	if (!Coop_On() || !g_pWorld) {
+		return;
+	}
+	const char *name = cWorld_GetCamName(g_pWorld, 0);
+	if (name && *name && World_FindEntity(name)) {
+		return;
+	}
+	if (!World_FindEntity(COOP_CAM) && !cWorld_CreateEntity(g_pWorld, COOP_CAM, 0.0f, 0.0f, 0.0f, TYEN_FCAM)) {
+		return;
+	}
+	/* the world's own view 0 (the scripts of the world's context link it: a talk, a scene) */
+	cWorld_SetCamOwn(g_pWorld, 0, COOP_CAM);
+}
+
+void Coop_ScenePlay(const char *cls) {
+	uint8_t nb[256];
+	NetRepBuf nw;
+	char text[96];
+
+	if (!Coop_On()) {
+		return;
+	}
+	g_Coop.inScene = 1;
+	Input_SelectActionSetNamed("");
+	g_Coop.serial++;
+	g_Coop.scenePlayer = Cp_Player();
+	Str_Copy(g_Coop.sceneCls, cls, sizeof(g_Coop.sceneCls));
+	/* the members elsewhere: a notice through the coordinator */
+	NetRepBuf_Init(&nw, nb, sizeof(nb));
+	NetRep_PutU8(&nw, COORD_MSG_PNOTICE);
+	Str_PrintfQuiet(text, sizeof(text), "MP_CoopScene|%s", Instance_Level());
+	NetRep_PutStr(&nw, text);
+	Travel_SendCoord(nb, nw.size);
+	Con_Printf("coop: scene %s plays (player %d)\n", cls, g_Coop.scenePlayer);
+}
+
+void Coop_RemoteCom(byte on) {
+	if (!Coop_On() || (!on && !g_Coop.remote)) {
+		return;
+	}
+	/* nested (the voice's call around the text's): the outer one binds and gives the binding back */
+	if (on && g_Coop.remote++) {
+		return;
+	}
+	if (on) {
+		int i = Cp_MissionPlayer();
+		g_Coop.remoteWas = i >= 0 ? Players_Enter(i) : Players_Current();
+	} else if (!--g_Coop.remote) {
+		Players_Leave(g_Coop.remoteWas);
+	}
+}
+
+const char *Coop_ActionSet(const char *name) {
+	return !Coop_On() ? name : g_Coop.inScene ? "Inactive" : "Walk";
+}
+
+byte Coop_KeepTime(void) {
+	return Coop_On();
+}
+
+void Coop_ConvEnter(void) {
+	nativeVal_t c;
+	int i = Coop_On() ? Players_Acting() : PLAYERS_NONE;
+	if (i == PLAYERS_NONE) {
+		return;
+	}
+	Native_SetNone(&c);
+	if (Mode_ModGet("CharConversor", "_charName", &c) && c.type == NV_STR) {
+		g_Coop.conv = i;
+		Con_Printf("coop: player %d enters the conversor %s\n", i, Native_Text(&c));
+	}
+	Native_ErrClear();
+	Native_Free(&c);
+}
+
+void Coop_ConvEnd(void) {
+	/* the member's context for the rest of the machine's end (the dispatch point around it leaves it again) */
+	if (Coop_On() && g_Coop.conv >= 0) {
+		Players_Enter(g_Coop.conv);
+		g_Coop.conv = -1;
+	}
+}
+
+#define CP_DEAL_SECS Party_RuleNum("dealsecs", 8.0)	/* the super deal's scores before their Continue */
+
+byte Coop_DealScores(int deal, const char *title, const char *yes, const char *no) {
+	char mod[CP_NAME];
+	if (!Coop_On()) {
+		return 0;
+	}
+	if (deal == 1) {
+		/* the question to the member the scripts act for (include/scrap/uichan.h) */
+		return Ui_YesNo(title, yes, no);
+	}
+	/* Continue: its action after the members read the table on their HUDs */
+	Str_Copy(mod, yes, sizeof(mod));
+	char *dot = strchr(mod, '.');
+	if (!dot) {
+		return 0;
+	}
+	*dot = 0;
+	/* the arguments of a menu's action (the player, the control) */
+	nativeVal_t args[2];
+	Native_SetInt(&args[0], 0);
+	Native_SetText(&args[1], "", 0);
+	byte ok = Mode_SchedAt(Mode_Time() + CP_DEAL_SECS, mod, dot + 1, args, 2, NULL);
+	Native_Free(&args[1]);
+	if (!ok) {
+		Native_ErrPrint();
+		return 0;
+	}
+	Con_Printf("coop: the super deal's scores, then %s in %.0f s\n", yes, CP_DEAL_SECS);
+	return 1;
+}
+
+/* ---- key names ---- */
+
+#define CP_KEY_OPEN "{{"
+#define CP_KEY_CLOSE "}}"
+
+const char *Coop_KeyToken(const char *set, const char *action, const char *device) {
+	static char token[3 * CP_NAME];
+	if (!Coop_On() || !set || !action) {
+		return NULL;
+	}
+	Str_PrintfQuiet(token, sizeof(token), CP_KEY_OPEN "%s|%s|%s" CP_KEY_CLOSE, set, action, device ? device : "");
+	return token;
+}
+
+void Coop_ClientKeys(char *text, int size) {
+	char out[1201], part[3][CP_NAME];
+	int len = 0;
+	const char *p = text;
+	if (!strstr(text, CP_KEY_OPEN)) {
+		return;
+	}
+	while (*p && len < (int)sizeof(out) - 1) {
+		const char *end = !strncmp(p, CP_KEY_OPEN, 2) ? strstr(p, CP_KEY_CLOSE) : NULL;
+		int n = 0;
+		if (end) {
+			const char *f = p + 2;
+			for (n = 0; n < 3 && f <= end; n++) {
+				int k = (int)strcspn(f, "|}");
+				k = f + k > end ? (int)(end - f) : k;
+				Str_PrintfQuiet(part[n], CP_NAME, "%.*s", k, f);
+				f += k + 1;
+			}
+		}
+		if (n == 3) {
+			const char *key = Input_GetDefinedEntry(0, part[0], part[1], part[2], 0);
+			len += Str_PrintfQuiet(out + len, (int)sizeof(out) - len, "%s", key ? key : "");
+			len = len < (int)sizeof(out) ? len : (int)sizeof(out) - 1;
+			p = end + 2;
+		} else {
+			out[len++] = *p++;
+		}
+	}
+	out[len] = 0;
+	Str_Copy(text, out, size);
+}
+
+/* ================================ client ================================ */
+
+#define CP_ANSWER_SECS 2.0			/* test: a question's answer after this */
+#define CP_CONV_SECS 3.0			/* test: the conversor's pick after this */
+
+/* the video the next level load plays (a headless client plays none) */
+static void Cp_ClientVideo(const char *file) {
+	if (!g_HeadlessPlay && !Mode_GVarSetS("PlayVideo", file)) {
+		Native_ErrPrint();
+	}
+}
+
+/* the notices that name a level get its station's name in the client's language */
+static const char *Cp_NoticeArg(const char *key, const char *arg) {
+	return !strcmp(key, "MP_CoopTravel") || !strcmp(key, "MP_CoopScene") ? Places_LevelText(arg) : arg;
+}
+
+void Coop_Cue(int kind, const char *text) {
+	char key[64], line[256];
+	if (kind == COORD_CUE_COOP) {
+		g_Coop.world = 1;
+	} else if (kind == COORD_CUE_INTRO) {
+		Con_Printf("coop: a new story: the intro %s\n", text);
+		Cp_ClientVideo(text);
+	} else if (kind == COORD_CUE_NOTICE) {
+		const char *bar = strchr(text, '|');
+		int n = bar ? (int)(bar - text) : (int)strlen(text);
+		Str_PrintfQuiet(key, sizeof(key), "%.*s", n, text);
+		Texts_Format(line, sizeof(line), key, Cp_NoticeArg(key, bar ? bar + 1 : ""));
+		Con_Printf("coop: %s\n", line);
+		Text_Message(COOP_NOTICE_MS, "%s", line);
+	}
+}
+
+byte Coop_Client(void) {
+	return g_Play && g_Coop.world;
+}
+
+void Coop_ClientNoAnim(const char *entity, const char *action) {
+	static char told[16][CP_NAME * 2];
+	static int ntold;
+	char key[CP_NAME * 2];
+	Str_PrintfQuiet(key, sizeof(key), "%s.%s", entity, action);
+	for (int k = 0; k < ntold; k++) {
+		if (!strcmp(told[k], key)) {
+			return;
+		}
+	}
+	if (ntold < 16) {
+		Str_Copy(told[ntold++], key, sizeof(told[0]));
+	}
+	Con_Printf("coop: %s has no animation for %s here: the scene's event is left out\n", entity, action);
+}
+
+void Coop_ClientLevelStart(void) {
+	/* the level's start sets up the camera of view 0 as the single player's (Fake's clip planes, its credits); a
+	 * client has none before its own character came */
+	if (g_Play && g_Coop.world && Play_ViewCamera(0.0f, 0.0f, 0.0f)) {
+		Con_Printf("coop: the camera of view 0 for the level's start\n");
+	}
+}
+
+/* the key that takes this member to its party's leader */
+static void Cp_ClientLeaderKey(void) {
+	static byte was;
+	byte down = Input_BoundValue(ACTSET_WALK, WALK_COOP_LEADER, 0) > 0.5f;
+	if (down && !was && g_Coop.world) {
+		uint8_t buf[2] = { COOP_MSG, COOP_C_LEADER };
+		if (Watch_SendReliable(buf, sizeof(buf))) {
+			Con_Printf("coop: to the party's leader\n");
+			Texts_Format(g_Coop.notice, sizeof(g_Coop.notice), "MP_CoopToLeader", "");
+			Text_Message(COOP_NOTICE_MS, "%s", g_Coop.notice);
+		}
+	}
+	was = down;
+}
+
+/* a variable of the client's copy of the story (value NULL: deleted) */
+static void Cp_ClientStorySet(const char *name, const char *value) {
+	if (!Cp_ClientStoryVar(name)) {
+		return;
+	}
+	if (value) {
+		SaveVar_Set(name, value);
+	} else {
+		SaveVar_Delete(name);
+	}
+}
+
+void Coop_ClientStory(const char *text, int len) {
+	static char key[CP_NAME], val[COORD_STORY_VALUE + 1];
+	int count = 0;
+	/* the client's own variables (a single player game before) are no part of it */
+	SaveVars_Delete("");
+	for (int pos = 0; CoordKv_Next(text, len, &pos, key, sizeof(key), val, sizeof(val)); count++) {
+		Cp_ClientStorySet(key, val);
+	}
+	Con_Printf("coop: the party's story here, %d variables\n", count);
+}
+
+/* the entities the instance's level start deleted go from the client's level too (its own ones, not the replicas of
+ * the instance's) */
+static void Cp_ClientGone(void) {
+	char name[CP_NAME];
+	NetRepReader r;
+	NetRepReader_Init(&r, g_Coop.cgone + 2, g_Coop.cgoneSize - 2);
+	g_Coop.cgoneSize = 0;
+	int n = (int)NetRep_GetU16(&r), del = 0;
+	for (int k = 0; k < n && !r.bad; k++) {
+		NetRep_GetStr(&r, name, sizeof(name));
+		cEntity *e = r.bad ? NULL : World_FindEntity(name);
+		if (e && e != Players_Local() && !(Entity_IsType(e, TYEN_OBJECT) && Obj(e)->replica) && cEntity_Del(e)) {
+			del++;
+		}
+	}
+	Con_Printf("coop: %d of the %d entities the instance's level start deleted were here\n", del, n);
+}
+
+void Coop_ClientFrame(void) {
+	static double answerSecs = -1.0, editSecs, convSecs, sputnikSecs;
+	static int answer;
+	static char conv[CP_NAME];
+	static int convVisits;
+	static int uiKind;
+	static double uiAt;
+	if (answerSecs < 0.0) {
+		const char *a = getenv("SCRAP_COOP_ANSWER"), *e = getenv("SCRAP_COOP_SHIPEDIT");
+		const char *cv = getenv("SCRAP_COOP_CONV"), *sp = getenv("SCRAP_COOP_SPUTNIK");
+		answer = !a ? -1 : !crt_strncmp(a, "yes", 3) ? 1 : !crt_strncmp(a, "no", 2) ? 0 : -1;
+		answerSecs = a && strchr(a, ':') ? atof(strchr(a, ':') + 1) : CP_ANSWER_SECS;
+		editSecs = e ? atof(e) : 0.0;
+		Str_PrintfQuiet(conv, sizeof(conv), "%.*s", cv ? (int)strcspn(cv, ":") : 0, cv ? cv : "");
+		convSecs = cv && strchr(cv, ':') ? atof(strchr(cv, ':') + 1) : CP_CONV_SECS;
+		sputnikSecs = sp ? atof(sp) : 0.0;
+	}
+	if (g_Coop.cgoneSize) {
+		Cp_ClientGone();
+	}
+	Cp_ClientLeaderKey();
+	/* tests: the answers of the interfaces of the UI channel (include/scrap/uichan.h): a question's, the ship editor
+	 * closed with the hangar's spare ship, the conversor's pick (as its button's Convert and ConvertExecute), Sputnik's
+	 * screen closed */
+	int uk = 0;
+	for (int k = 1; k < UI_K_COUNT && !uk; k++) {
+		uk = Ui_ClientIn(k) ? k : 0;
+	}
+	if (uk != uiKind) {
+		uiKind = uk;
+		uiAt = Watch_ShownTime();
+	}
+	/* the test's answer once per interface shown (uiAt far ahead after it) */
+	double uiSecs = Watch_ShownTime() - uiAt;
+	if (answer >= 0 && uiKind == UI_K_YESNO && uiSecs >= answerSecs) {
+		uiAt = 1e30;
+		Ui_ClientYesNo((byte)answer);
+	}
+	if (editSecs > 0.0 && uiKind == UI_K_SHIPEDIT && uiSecs >= editSecs) {
+		uiAt = 1e30;
+		/* the hangar's spare ship is chosen (the editor's exit saves HangarTab.currentHangar as Hangar.iHangarShip) */
+		nativeVal_t spare;
+		Native_SetInt(&spare, 9);
+		if (SaveVar_Get(CP_HANGAR "HangarShipAux") && (!Mode_Import("HangarTab") ||
+			!Mode_SetModVar("HangarTab", "currentHangar", &spare))) {
+			Native_ErrPrint();
+		}
+		Con_Printf("coop: test: the ship editor closes\n");
+		if (!PORT_CALL(ShipEdit, ExitEditShipMenu, NULL, "is", 0L, "Exit")) {
+			Native_ErrPrint();
+		}
+	}
+	if (sputnikSecs > 0.0 && uiKind == UI_K_SPUTNIK && uiSecs >= sputnikSecs) {
+		uiAt = 1e30;
+		Con_Printf("coop: test: Sputnik's screen closes\n");
+		if (!PORT_CALL(SputnikInterface, ExitSputnikInterface, NULL, "is", 0L, "Exit")) {
+			Native_ErrPrint();
+		}
+	}
+	if (conv[0] && uiKind == UI_K_CONV && uiSecs >= convSecs) {
+		uiAt = 1e30;
+		/* a list "A,B,...": each visit the next class of it, the last one again after its end */
+		char k[CP_NAME + 8], pick[CP_NAME];
+		const char *at = conv;
+		for (int n = 0; n < convVisits && strchr(at, ','); n++) {
+			at = strchr(at, ',') + 1;
+		}
+		Str_PrintfQuiet(pick, sizeof(pick), "%.*s", (int)strcspn(at, ","), at);
+		convVisits++;
+		nativeVal_t v;
+		Con_Printf("coop: test: the conversor's pick %s\n", pick);
+		Str_PrintfQuiet(k, sizeof(k), "Char_%s", pick);
+		Native_SetStr(&v, k);
+		byte ok = strcmp(pick, "none") ? Mode_SetModVar("CharConversor", "KONTROL", &v) &&
+			PORT_CALL(CharConversor, ConvertExecute, NULL, "") : PORT_CALL(CharConversor, ExitCharConversor, NULL, "is", 0L, "");
+		if (!ok) {
+			Native_ErrPrint();
+		}
+		Native_Free(&v);
+		if (Ui_ClientIn(UI_K_CONV)) {
+			Con_Printf("coop: test: %s is no class of the conversor here\n", pick);
+			Ui_ClientConv("");
+		}
+	}
+}
+
+byte Coop_ClientMessage(const uint8_t *data, int size) {
+	char file[160], key[64], arg[96], line[256];
+	NetRepReader r;
+
+	if (size < 2 || data[0] != COOP_MSG) {
+		return 0;
+	}
+	g_Coop.world = 1;
+	NetRepReader_Init(&r, data + 2, size - 2);
+	switch (data[1]) {
+	case COOP_Y_GONE:
+		/* deleted in the next frame of the running level (the level the client loads makes them first) */
+		if (size <= (int)sizeof(g_Coop.cgone)) {
+			memcpy(g_Coop.cgone, data, (size_t)size);
+			g_Coop.cgoneSize = size;
+		}
+		break;
+	case COOP_Y_VIDEO:
+		NetRep_GetStr(&r, file, sizeof(file));
+		if (!r.bad) {
+			Con_Printf("coop: the video %s before the next level\n", file);
+			Cp_ClientVideo(file);
+		}
+		break;
+	case COOP_Y_STORY: {
+		static char name[CP_NAME], val[COORD_STORY_VALUE + 1];
+		int count = (int)NetRep_GetU16(&r), kind;
+		for (int i = 0; i < count && CoordStory_Next(&r, &kind, name, sizeof(name), val, sizeof(val)) > 0; i++) {
+			Cp_ClientStorySet(name, kind == COORD_OP_DEL ? NULL : val);
+		}
+		break;
+	}
+	case COOP_Y_HUDVAR:
+		NetRep_GetStr(&r, key, sizeof(key));
+		NetRep_GetStr(&r, arg, sizeof(arg));
+		if (!r.bad && Party_RuleHas("hud", key)) {
+			SaveVar_Set(key, arg);
+			if (!Mode_GVarSetI(key, atoi(arg))) {
+				Native_ErrPrint();
+			}
+		}
+		break;
+	case COOP_Y_END:
+		/* the credits of the main menu, as the single player's end; the world is left */
+		Con_Printf("coop: the story is finished: the credits\n");
+		if (!Mode_GVarSetI("ShowCredits", 1)) {
+			Native_ErrPrint();
+		}
+		/* not here in the middle of the instance's messages: the join ends in its next pass */
+		g_Coop.ended = 1;
+		break;
+	case COOP_Y_NOTICE:
+		NetRep_GetStr(&r, key, sizeof(key));
+		NetRep_GetStr(&r, arg, sizeof(arg));
+		if (!r.bad) {
+			Texts_Format(line, sizeof(line), key, Cp_NoticeArg(key, arg));
+			Con_Printf("coop: %s\n", line);
+			Text_Message(COOP_NOTICE_MS, "%s", line);
+		}
+		break;
+	}
+	return 1;
+}
+
+byte Coop_ClientEnded(void) {
+	byte e = g_Coop.ended;
+	g_Coop.ended = 0;
+	return e;
+}
+
+void Coop_ClientReset(byte left) {
+	g_Coop.world = g_Coop.world && !left;
 }

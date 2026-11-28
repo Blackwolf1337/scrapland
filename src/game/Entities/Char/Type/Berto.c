@@ -81,9 +81,9 @@ static void FX_BertoFlashRun(cEntity *from, cEntity *e) {
 	SoundSys_PlayAt(g_pSound, sound, pos, vol);
 }
 
-/* the effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_BertoFlash(cEntity *from, cEntity *e) {
-	if (g_Mp2 && from && e) {
+	if (from && e) {
 		Pres_FxEnt(PRES_FX_FLASH, from->name, e->name, 0.0f, 0, NULL);
 	}
 	g_PresIn++;

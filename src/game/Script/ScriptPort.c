@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/global.h"
 #include "scrap/modvars.h"
 #include "scrap/nativeobj.h"
@@ -482,10 +483,10 @@ byte Port_BoundCall(portSite_t *site, const nativeArg_t *x, const nativeVal_t *v
 byte Port_Entry(const portRef_t *ref, const nativeVal_t *a, int n, nativeVal_t *r) {
 	byte ok = 0;
 	Native_SetNone(r);
-	/* not in the original: the audit of a -mp2 client's calls (include/scrap/repent.h) */
-	if (g_Mp2 && g_Watch) {
+	/* not in the original: the audit of a client's calls (include/scrap/repent.h) */
+	if (Net_Side() == NET_CLIENT) {
 		ReplicaEnt_ModCall(ref->module, ref->name);
-	} else if (g_Mp2 && g_Instance) {
+	} else if (Net_Side() == NET_INSTANCE) {
 		Pres_ModCall(ref->module, ref->name);
 	}
 	/* the frame address, as Script_CallObject takes it */
@@ -496,9 +497,9 @@ byte Port_Entry(const portRef_t *ref, const nativeVal_t *a, int n, nativeVal_t *
 			Native_Raise(NE_SYSTEM, "NULL result without error in call_object");
 		}
 	}
-	if (g_Mp2 && g_Watch) {
+	if (Net_Side() == NET_CLIENT) {
 		ReplicaEnt_ModLeave(ref->module);
-	} else if (g_Mp2 && g_Instance) {
+	} else if (Net_Side() == NET_INSTANCE) {
 		Pres_ModLeave(ref->module);
 	}
 	return ok;

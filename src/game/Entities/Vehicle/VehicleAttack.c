@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "scrap/console.h"
+#include "scrap/game.h"
 #include "scrap/hashtable.h"
 #include "scrap/net.h"
 #include "scrap/objentity.h"
@@ -194,7 +195,7 @@ void cVehicleAttack_Update(cVehicleAttack *self) {
 	cPy_Function_AddParamI(f, 0);
 	cPy_Function_Execute(f, 0);
 	Pres_Underive();
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Rep_Shot(owner, Veh(owner)->weapons.curWeap, self->count, &self->lastPoint, &self->point,
 			World_FindEntity(Nto1Node_TargetName(&self->target)));
 	}

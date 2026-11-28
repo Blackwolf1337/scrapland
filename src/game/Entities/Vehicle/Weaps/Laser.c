@@ -137,7 +137,7 @@ static float Hook_Speed(cEntity *e) {
 	return (float)__builtin_sqrt((double)(v->x * v->x + v->y * v->y + v->z * v->z));
 }
 
-/* the velocity plus (x, y, z), a push (Play_ShotPush: the pull of a -mp2 player's ship depends on what the Hook holds
+/* the velocity plus (x, y, z), a push (Play_ShotPush: the pull of a player's ship depends on what the Hook holds
  * on the instance) */
 static void Hook_AddVel(cEntity *e, float x, float y, float z) {
 	vec3_t tmp, vel;
@@ -193,7 +193,7 @@ static void Hook_MissFX(cEntity *v) {
 /*
  * ship name, every frame while the Hook fires: the ammo, the lock (on an entity with life or a point), the pull of
  * the ship towards it and of the entity towards the ship by their masses, each kept under its speed (Advance); the
- * Hook sound and the effect of a shot at nothing (Present: a -mp2 client's replica plays them from the ship's state,
+ * Hook sound and the effect of a shot at nothing (Present: a client's replica plays them from the ship's state,
  * Hook_NetPresent)
  */
 static void Hook_StartSound(cEntity *v);
@@ -677,10 +677,9 @@ static void Laser_FireNative(cAbstractFile *f) {
 	ang.z = 0.0f;
 	target = NULL;
 	dist = g_LaserRange;
-	Rep_RewindBegin(v);
+	Rep_PlayerShot(v);
 	Entity_GetTargetAngle(v, &ang.x, g_LaserRange, &target);
 	Entity_AimWeapon(v, ang.x, ang.y, &dist, &out, &target, 8);
-	Rep_RewindEnd(v);
 	byte isCar = target && Entity_IsType(target, TYEN_VEHICLE);
 	byte isLife = target && Entity_IsType(target, TYEN_WITH_LIFE);
 	if (isCar) {

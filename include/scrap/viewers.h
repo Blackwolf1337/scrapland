@@ -10,7 +10,7 @@
  *   entity, read when asked, so the calls compute what the original computed. "Seen" is the render flag of the model
  *   (CGameModel_IsVisible) on a process that draws; a headless process draws nothing and tests the viewer's frustum.
  *
- *   The instance (Players_Net) has one viewer per joined player, made once a frame after the owner scan: the pose of
+ *   The instance (Net_Side) has one viewer per joined player, made once a frame after the owner scan: the pose of
  *   the player's camera (the camera of view 0 its context set, cPlayer.camName: the follow camera MainCam_<i> its
  *   startup made, a scene's camera), else its entity's eyes and heading with the field of view of a camera; a player
  *   without an entity has the pose of its client's camera (Viewers_SetFree), when it sent one. "Seen" is

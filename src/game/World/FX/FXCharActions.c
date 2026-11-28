@@ -1548,7 +1548,7 @@ static void GM_NewBolt(cObjElementFXGearMissile *self, int i, const vec3_t *pos,
 	const char *name = (r & 1) ? g_GearMissileThunder1Sound : g_GearMissileThunder2Sound;
 	int vol = Snd_Volume(g_GearMissileThunderSoundVol);
 	CSoundSys *snd = g_pSound;
-	/* not in the original: a -mp2 client's missile makes its own thunder (its effect runs there too: the record
+	/* not in the original: a client's missile makes its own thunder (its effect runs there too: the record
 	 * of the instance's was a second one, pres.double in Police's scenes) */
 	Pres_Derive();
 	SoundSys_PlayAt(snd, name, &hit, vol);

@@ -2,8 +2,8 @@
 """The feel of the flows of the scripts (stage 6b of the second multiplayer design: possession, the conversor, an
 elevator or teleporter, the metro), measured on rendered games as feel.py measures walking and flying.
 
-A side is sp (single player, -imap:Levels/<level>) or join (a -mp2 client that joins the world a second rendered game
-hosts, -host:<level> -mode:sandbox -mp2). Per flow and repetition the player is put next to its target, facing it
+A side is sp (single player, -imap:Levels/<level>) or join (a client that joins the world a second rendered game
+hosts, -host:<level> -mode:sandbox). Per flow and repetition the player is put next to its target, facing it
 (single player: the test verb goto; the client: the instance's line goto), and the flow's key is pressed through XTEST
 in the game's own gamescope X server: the left mouse button (Walk.Use) for the conversor, the teleporter and the metro
 door, the right one (Walk.Possession) for the possession (with the energy bar on and full, at a sentinel, which stands
@@ -102,9 +102,9 @@ def run_side(a, side):
         hostenv = dict(a.net)
         if os.environ.get('FEEL_HOST_DEVICE'):
             hostenv['SCRAP_VK_DEVICE'] = os.environ['FEEL_HOST_DEVICE']
-        hostg = parity.Game(a, 'wo', ['-host:' + a.level, '-port:%d' % a.port, '-mode:sandbox', '-name:Host', '-mp2'],
+        hostg = parity.Game(a, 'wo', ['-host:' + a.level, '-port:%d' % a.port, '-mode:sandbox', '-name:Host'],
                             hostenv)
-        g = parity.Game(a, 'wj', ['-join:127.0.0.1', '-port:%d' % a.port, '-name:Join', '-mp2'], env)
+        g = parity.Game(a, 'wj', ['-join:127.0.0.1', '-port:%d' % a.port, '-name:Join'], env)
     try:
         if hostg:
             hostg.start()

@@ -101,7 +101,7 @@ void FXSwarm_Hit(float x, float y, float z, float vx, float vy, float vz, float 
 	float dz);
 
 /* not in the original (the replication v2, include/scrap/repent.h): whether the Hook of a ship fires now (the laser
- * is its weapon, the countermeasure key is down, ammo for a call of HookFire), the state a -mp2 client's replica of it
+ * is its weapon, the countermeasure key is down, ammo for a call of HookFire), the state a client's replica of it
  * shows; Hook_NetPresent is that replica's Present half of HookFire, dt s after the frame before: the Hook sound, and
  * the effect of a shot at nothing (no lock) when it starts */
 byte Hook_Firing(cEntity *v);

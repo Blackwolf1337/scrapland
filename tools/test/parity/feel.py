@@ -25,12 +25,12 @@ put 15000 units up, W held 6 s (5 s with --no-boost), three times. The results g
              frame off the path (the threshold four times the shake of the path before the press)
   fire       in each flight the fire button (left mouse button) 1.2 s after W, its latency to the first frame after
              the own ship's weapon fired (the feel log counts the fire callbacks of the own ship)
-With --mp2 a client boards its own ship as single player does (the use of its ship's arrow, through the instance's
-test line "use <player> <ship>"): the switch key of the sandbox is off on that path.
+A client boards its own ship as single player does (the use of its ship's arrow, through the instance's test line
+"use <player> <ship>").
 --mode sets the mode of the hosting game (freeroam by default); a PvP mode (include/scrap/arena.h: dm, tdm, ...)
 starts the player in its ship, so there are no walks and no boarding, the flights start at once, heading level for the
 middle of the arena's entities. --fighters n joins n
-headless bots (SCRAP_PLAYBOT=1, -mp2 with --mp2, the same network settings) to the hosting game's world, which fight
+headless bots (SCRAP_PLAYBOT=1, the same network settings) to the hosting game's world, which fight
 the player: its corrections a minute then count the hits it takes and the ships it collides with.
 --delay, --jitter and --loss set SCRAP_NET2_DELAY (ms each way), SCRAP_NET2_JITTER (ms) and SCRAP_NET2_LOSS (percent)
 on the client and the server of a multiplayer side (tools/test/mp2.sh feel runs the matrix of them); --cell names the
@@ -273,7 +273,7 @@ def start_fighters(a, port):
         env.update(SCRAP_GAME_DIR=d, XDG_DATA_HOME=os.path.join(d, 'xdg-data'), SCRAP_NO_MSGBOX='1', SCRAP_PLAYBOT='1',
                    SDL_AUDIODRIVER='dummy', SDL_VIDEODRIVER='dummy', PULSE_SERVER='unix:/nonexistent')
         subprocess.Popen(['timeout', '-k', '3', str(a.timeout), './ScrapC', '-join:127.0.0.1', '-port:%d' % port,
-                          '-headless', '-name:Fighter%d' % k] + (['-mp2'] if a.mp2 else []), cwd=os.path.join(d, 'Bin'),
+                          '-headless', '-name:Fighter%d' % k], cwd=os.path.join(d, 'Bin'),
                          env=env, stdin=subprocess.DEVNULL, stdout=open(os.path.join(a.scratch, 'ff%d.log' % k), 'w'),
                          stderr=subprocess.STDOUT, start_new_session=True)
         dirs.append(d)
@@ -292,12 +292,11 @@ def run_side(a, side):
     port = a.port
     hostg = None
     fighters = []
-    v2 = ['-mp2'] if a.mp2 else []
     arena = a.mode in ARENA_MODES
     if side == 'sp':
         g = parity.Game(a, 'fs', ['-imap:Levels/' + a.level], env)
     elif side == 'host':
-        g = parity.Game(a, 'fh', ['-host:' + a.level, '-port:%d' % port, '-mode:' + a.mode, '-name:Host'] + v2, env)
+        g = parity.Game(a, 'fh', ['-host:' + a.level, '-port:%d' % port, '-mode:' + a.mode, '-name:Host'] , env)
     elif side == 'menuhost':
         g = parity.Game(a, 'fm', [], env)
     else:
@@ -306,9 +305,9 @@ def run_side(a, side):
         hostenv = dict(a.net)
         if os.environ.get('FEEL_HOST_DEVICE'):
             hostenv['SCRAP_VK_DEVICE'] = os.environ['FEEL_HOST_DEVICE']
-        hostg = parity.Game(a, 'fo', ['-host:' + a.level, '-port:%d' % port, '-mode:' + a.mode, '-name:Host'] + v2,
+        hostg = parity.Game(a, 'fo', ['-host:' + a.level, '-port:%d' % port, '-mode:' + a.mode, '-name:Host'] ,
                             hostenv)
-        g = parity.Game(a, 'fj', ['-join:127.0.0.1', '-port:%d' % port, '-name:Join'] + v2, env)
+        g = parity.Game(a, 'fj', ['-join:127.0.0.1', '-port:%d' % port, '-name:Join'] , env)
     inst_dir = hostg or g
     try:
         if hostg:
@@ -376,13 +375,10 @@ def run_side(a, side):
             pass
         elif side == 'sp':
             g.ask('Parking.UseShip("Player0", "PlayerShip", "", "")')
-        elif a.mp2:
-            board_mp2(a, g, inst_dir, side)
         else:
-            # the sandbox's switch (the mission info key, F1): the nearest parked ship or a called one
-            press(g, 'F1', 0.12)
-        # -mp2: single player's boarding (the character goes to the ship, the camera path, then the ship) takes longer
-        ok = parity.wait_for(lambda: own_kind(read_log(log), time.monotonic_ns()) == 'S', 45 if a.mp2 else 15, 0.5)
+            board_mp2(a, g, inst_dir, side)
+        # single player's boarding (the character goes to the ship, the camera path, then the ship) takes its time
+        ok = parity.wait_for(lambda: own_kind(read_log(log), time.monotonic_ns()) == 'S', 45, 0.5)
         res['boarded'] = bool(ok)
         flights = []
         boosts = []
@@ -456,7 +452,7 @@ def player_char(a, inst_dir, near):
 
 
 def player_car(ents, near):
-    """the ship a player drives nearest to near: owner slot 4 on (the instance's players), or on the -mp2 path (the
+    """the ship a player drives nearest to near: owner slot 4 on (the instance's players), or (the
     scripts read a player's slot as 0 there) the nearest ship within 1500 units"""
     cars = sorted((e for e in ents if e['cls'] == 'Car' and e.get('owner', -1) >= 4), key=lambda e: dist(e['pos'], near))
     if not cars:
@@ -466,7 +462,7 @@ def player_car(ents, near):
 
 
 def own_ship(inst_dir, player):
-    """-mp2: the player's own ship of single player's flows (the instance's log line "player <i>'s own ship <name>"; a
+    """the player's own ship of single player's flows (the instance's log line "player <i>'s own ship <name>"; a
     hosting game's instance writes its own log in the world's data folder)"""
     found = []
     logs = os.path.join(inst_dir.dir, 'xdg-data', 'MercurySteam', 'Scrapland', 'host', 'logs')
@@ -480,7 +476,7 @@ def own_ship(inst_dir, player):
 
 
 def board_mp2(a, g, inst_dir, side):
-    """-mp2: the player boards its own ship as single player does (PlayerShip<n> of Parking.PlayerJoin, the use of its
+    """the player boards its own ship as single player does (PlayerShip<n> of Parking.PlayerJoin, the use of its
     arrow through the instance's test line "use <player> <ship>": Parking.UseShip as single player's feel side calls
     it); without one the switch ("switch <player>") into the nearest parked ship of the level (Parked<n>: the instance
     puts the player beside it first). Not a called ship: one called to a joined player's spawn stood on a parking box
@@ -618,14 +614,14 @@ def lift(a, g, inst_dir, side):
 
 
 def bump(a, g, inst_dir, side):
-    """the own ship put still where a rail traffic ship will be in BUMP_AHEAD s (single player's and the old path's
-    client's own rail traffic; -mp2: the instance's, the client has replicas of it); the window's start (ns), the ship's
+    """the own ship put still where a rail traffic ship will be in BUMP_AHEAD s (single player's own rail traffic; a
+    client's is the instance's, it has replicas of it); the window's start (ns), the ship's
     name and the own speed before, or None without one near"""
     rows = read_log(os.path.join(a.scratch, 'feel-%s%s.csv' % (side, '-' + a.cell if a.cell else '')))
     if not rows:
         return None
     p = rows[-1]['pos']
-    if a.mp2 and side != 'sp':
+    if side != 'sp':
         def look(line, timeout=20):
             return inst_dir.try_ask(line, inst=a.level, timeout=timeout)
     else:
@@ -798,7 +794,7 @@ def main():
     ap.add_argument('--loss', type=float, default=0.0, help='percent (SCRAP_NET2_LOSS)')
     ap.add_argument('--cell', default='', help='a name added to the JSON files of the sides (<side>-<cell>.json)')
     ap.add_argument('--no-boost', dest='boost', action='store_false', help='flights without the boost button')
-    ap.add_argument('--mp2', action='store_true', help='the multiplayer sides on the replication v2 (-mp2)')
+    ap.add_argument('--mp2', action='store_true', help='ignored: the second replication is the only path since stage 10 (kept for old command lines)')
     ap.add_argument('--mode', default='freeroam', help='the mode of the hosting game (a PvP mode: no walks, no boarding)')
     ap.add_argument('--fighters', type=int, default=0, help='headless bots that join the world and fight the player')
     ap.add_argument('--fly-from', dest='fly_from_json', default=None,

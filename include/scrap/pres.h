@@ -1,12 +1,12 @@
 /*
- * The presentation interface of the second multiplayer design (stage 3.4, -mp2; src/game/App/Pres.c). Not in the
+ * The presentation interface of the second multiplayer design (stage 3.4; src/game/App/Pres.c). Not in the
  * original.
  *
  * The engine's presentation sinks route through it: the sound system's plays (positional, 3D with a description, 2D),
  * the voices (open, play, stop), the music player, the effects of the SFX module, the HUD's texts (message, label,
  * speech, chat, the head of the monitor), the scorer's operations (items added, cleared, shown, hidden, the scripts'
- * sets), the fade, the cinema bars and the action set. Single player, the old network path and a client do what they
- * did: the sink runs, nothing else (one test of g_Mp2). On a -mp2 instance the sink runs as before (the instance's
+ * sets), the fade, the cinema bars and the action set. Single player and a client do what they did: the sink runs,
+ * nothing else (Pres_Out says no). On an instance the sink runs as before (the instance's
  * own state: the HUD model, the voice state the scripts read) and the call goes to its audience as a record of a
  * PRES_MSG message; the client plays the record through the same sink.
  *
@@ -23,7 +23,7 @@
  * (Event_IsPresent: their sounds and effects play on the replica) and the Present halves of the classes. Those run
  * inside Pres_Derive / Pres_Underive.
  *
- * HUD model per player: on a -mp2 instance SScorer's scorer 0 in a player's context is that player's own cScorer
+ * HUD model per player: on an instance SScorer's scorer 0 in a player's context is that player's own cScorer
  * (Scorer_Get, src/game/Scorer/Scorer.c), so the scripts' sets and read-backs (SScorer.Get, GetItem) see the
  * player's HUD; its operations go to that player alone. The world's context keeps the scorer of today. The client
  * builds the skeleton of its HUD itself (Play.c: CharScorer, RacerScorer): the instance does not send what those
@@ -128,7 +128,7 @@ extern int g_PresIn;
 extern int g_PresDerived;
 /* >0: a replica's embedded effect of its journal (REPENT_J_FX) plays: the double sound audit tells it apart */
 extern int g_PresJournal;
-/* a -mp2 instance: the scorer 0 of a player's context is that player's HUD model */
+/* an instance: the scorer 0 of a player's context is that player's HUD model */
 extern byte g_PresHud;
 
 /* ---- both ---- */
@@ -140,7 +140,7 @@ static inline void Pres_Derive(void) {
 static inline void Pres_Underive(void) {
 	g_PresDerived--;
 }
-/* the call is to be sent: a -mp2 instance, not inside a routed or derived call */
+/* the call is to be sent: an instance, not inside a routed or derived call */
 byte Pres_Out(void);
 /* the test verb "pres": the counts of the records sent and played, the HUD models */
 struct tcBuf;
@@ -148,7 +148,7 @@ void Pres_Status(struct tcBuf *b);
 
 /* ---- instance ---- */
 
-/* -mp2 on the instance: the HUD models on */
+/* on the instance: the HUD models on */
 void Pres_Init(void);
 /* a record to the audience: begun with the op (pos for PRES_NEAR), the fields with the Pres_Put* functions, then
  * Pres_Send; 0 when nobody is in the audience (nothing to put) */
@@ -192,7 +192,7 @@ struct cScorer *Pres_HudMade(int i);
 void Pres_HudReset(int i);
 /* the player whose HUD model sc is, -1 for another scorer */
 int Pres_HudOwner(const struct cScorer *sc);
-/* the voice models (stage 4.3): on a -mp2 instance every player's context and the world's have voices of their own
+/* the voice models (stage 4.3): on an instance every player's context and the world's have voices of their own
  * that play nothing; the voice functions of the sound system (Sound.c) answer from them, so a player's talk times
  * (VoiceRemain: the file's length less the time it has played) and its talk voice's checks are its own and equal single
  * player's. Each returns -1 without the models (single player, a client), else the voice function's result */
@@ -208,7 +208,7 @@ void Pres_NoRoute(int cat, const char *prefix, const char *site);
 /* cSoundDesc_SetPos computed d at pos (the 3D sounds sent with their position) */
 void Pres_SoundPos(const struct cSoundDesc *d, const vec3_t *pos);
 
-/* the sinks (each at the head of the engine's function; returns at once unless -mp2) */
+/* the sinks (each at the head of the engine's function; returns at once outside an instance) */
 void Pres_SoundAt(const char *name, const vec3_t *pos, int volume);
 void Pres_Sound3D(const char *name, const struct cSoundDesc *d);
 void Pres_Sound2D(const char *name, int volume, int pan);
@@ -255,13 +255,13 @@ void Pres_HudSet(const struct cScorer *sc, const char *item, const char *var, co
 
 /* ---- client ---- */
 
-/* a -mp2 instance: the simulation of ship e starts its sound item (Vehicle_StartSnd, Weap_PlaySound: the boost, a
+/* an instance: the simulation of ship e starts its sound item (Vehicle_StartSnd, Weap_PlaySound: the boost, a
  * crash, a weapon's shot or launch, the weapon change), which its replica does not step: to the players near (not the
  * one whose own step it is); the client starts the item on its replica. Inside a derived presentation (the item
  * plays the replica makes itself) nothing goes. */
 void Pres_ItemSound(struct cEntity *e, int item);
 
-/* Scrap.Execute of the scripts' function f: on a -mp2 instance a C effect function (a name "FX...", as the
+/* Scrap.Execute of the scripts' function f: on an instance a C effect function (a name "FX...", as the
  * presentation events of include/scrap/actions.h) goes to the current context's players as a record (their client
  * calls it with the same parameters); 1 then, and the caller runs it inside Pres_Derive */
 struct cPy_Function;
@@ -280,10 +280,10 @@ void Pres_Message(const uint8_t *data, int size);
 void Pres_ClientFrame(void);
 /* each frame after the server time drawn is known (rt, s): the held messages of that time play */
 void Pres_ClientShown(double rt);
-/* a presentation event on a -mp2 client misses the entity name (what: the function; NULL: counted already): 1 counted
+/* a presentation event on a client misses the entity name (what: the function; NULL: counted already): 1 counted
  * there ("pres.missing:<what>:<name>"; the caller returns), 0 elsewhere (the caller's CHECK stays) */
 byte Pres_ClientMissing(const char *what, const char *name);
-/* the entity of a name a presentation event names (another than its own): on a -mp2 client the replica of the
+/* the entity of a name a presentation event names (another than its own): on a client the replica of the
  * instance's name or the own entity for the own slot's (ReplicaEnt_Find), elsewhere World_FindEntity */
 struct cEntity *Pres_EventEnt(const char *name);
 /* a one-shot sound plays on the client (the sound system's sinks): the double audit */

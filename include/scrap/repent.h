@@ -1,6 +1,6 @@
 /*
- * The replication v2 of the second multiplayer design (stage 3.2), behind the switch -mp2 on the instance and the
- * client (the coordinator of a -mp2 host passes it to its instances). Not in the original.
+ * The replication of the second multiplayer design (stage 3.2; the only one since stage 10, which deleted the first
+ * replication's kinds, looks and static records). Not in the original.
  *
  * Every entity of every class but the cameras gets a slot (src/game/App/RepEnt.c on the instance): the moving ones
  * (ships, characters, missiles) in the interest grid, the others (objects, things with life, items, plain entities)
@@ -54,6 +54,8 @@
 
 struct cEntity;
 struct tcBuf;
+struct cActClass;
+struct cAction;
 
 /* the kinds of the v2 slots beyond the first replication's (NETREP_SHIP, NETREP_CHAR, NETREP_MISSILE, NETREP_ITEM) */
 #define REPENT_OBJECT 5				/* an object (Obj) */
@@ -107,15 +109,16 @@ enum {
 #define REPENT_K_TSTORE 't'
 #define REPENT_K_TUSE 'u'
 
-/* -mp2 on the command line */
-extern byte g_Mp2;
-
 /* ---- both (RepEnt.c) ---- */
 
-/* -mp2: 1 when param is it */
+/* -mp2 of old command lines: 1 when param is it (it does nothing) */
 byte RepEnt_ParseParam(const char *param, const char *ext);
+/* after the command line: the instance's journal and variable tap, the presentation's HUD models */
+void RepEnt_Init(void);
 /* the kind of an entity's slot, 0 for an entity that is not replicated (a camera, a deleted one) */
 int RepEnt_Kind(struct cEntity *e);
+/* the index + 1 of an action in its class, 0 none */
+uint16_t RepEnt_ActIndex(const struct cActClass *cls, const struct cAction *a);
 /* the declared state of e of that kind (the snapshot's), its generation in x[REPX_GEN] left 0 */
 void RepEnt_State(struct cEntity *e, int kind, NetRepState *s);
 /* the test verb "mirror [json]" */
@@ -144,6 +147,13 @@ void RepEnt_Status(void);
 
 /* ---- client (ReplicaEnt.c) ---- */
 
+/* the entity of a look string (RepEnt.c: S|model|pilot|motor 0..3|class|weapon slots|T, C|class,
+ * M|model|weapon|effect|level, I|model) at the position of st: a replica (proxy 1), or the player's own entity
+ * (include/scrap/play.h); NULL when the name is taken or the model is missing */
+struct cEntity *ReplicaEnt_BuildLook(const char *name, int kind, const char *look, const NetRepState *st, byte proxy);
+/* the model file (or its .sm3) is there */
+byte ReplicaEnt_ModelExists(const char *path);
+
 /* a REPENT_MSG message */
 void ReplicaEnt_Message(const uint8_t *data, int size);
 /* the snapshots created (or recreated) a slot / removed it; an update of a slot (a new generation recreates it) */
@@ -164,9 +174,9 @@ void ReplicaEnt_Journal(int slot, struct cEntity *e);
 /* the server gave the client the replica of slot as its own entity (Play_SetOwn): the own entity made from it with the
  * slot's journal, as the replication's creation */
 void ReplicaEnt_OwnCreate(int slot, int kind, const char *look, uint32_t tick, const NetRepState *st);
-/* cWorld_CreateEntity on a -mp2 client: counted unless the replication made it */
+/* cWorld_CreateEntity on a client: counted unless the replication made it */
 void ReplicaEnt_Created(const char *name, const char *type);
-/* Port_Entry on a -mp2 client: a call of module.func counted when the module table tags it SIM
+/* Port_Entry on a client: a call of module.func counted when the module table tags it SIM
  * ("client.sim.call:Module.func"; the client runs no simulation script), as "client.rail.call:" when it is a call of
  * the rail traffic's modules (Traffic, VehiclesNPC and InTraffic, and what they call: the server's since stage 2.2,
  * so a count shows a call the client should not make);

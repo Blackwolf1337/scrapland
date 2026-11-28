@@ -8,6 +8,7 @@
 #include "scrap/app.h"
 #include "scrap/collisiongrid.h"
 #include "scrap/console.h"
+#include "scrap/game.h"
 #include "scrap/global.h"
 #include "scrap/nativeobj.h"
 #include "scrap/netaudit.h"
@@ -253,7 +254,7 @@ API_FN(Scrap, Execute) {
 	if (!Mode_Parse(a, n, "")) {
 		return 0;
 	}
-	/* not in the original: a -mp2 instance sends a C effect function to the players (include/scrap/pres.h) */
+	/* not in the original: an instance sends a C effect function to the players (include/scrap/pres.h) */
 	byte sent = Pres_NativeCall(&g_CallFunc);
 	if (sent) {
 		Pres_Derive();
@@ -302,7 +303,7 @@ API_FN(Scrap, GetCam) {
 	if (!Mode_Parse(a, n, "i", &i)) {
 		return 0;
 	}
-	/* not in the original: view 0 in a player's context of a -mp2 instance is that player's camera (Mode_CamName;
+	/* not in the original: view 0 in a player's context of an instance is that player's camera (Mode_CamName;
 	 * the outdoor scenes of the missions set its CamDist, Target, ...) */
 	if (i == 0 && Rep_SpFlows() && Players_Current() != PLAYERS_NONE) {
 		Mode_CamName(i, out);
@@ -1134,7 +1135,7 @@ static byte FindParked(const nativeVal_t *a, int n, nativeVal_t *out, int farest
 	const char *name = Parking_Find(&g_pWorld->logic.parking, flag != 0, &pos, &found, farest);
 	if (!name) {
 		/* not in the original: an instance gives the empty zone's place (Parking_Find), not the origin */
-		byte zone = Players_Net() && (found.x != pos.x || found.y != pos.y || found.z != pos.z);
+		byte zone = Net_Side() == NET_INSTANCE && (found.x != pos.x || found.y != pos.y || found.z != pos.z);
 		return Api_Build(out, "s(fff)", "", zone ? (double)found.x : 0.0, zone ? (double)found.y : 0.0, zone ? (double)found.z : 0.0);
 	}
 	return Api_Build(out, "s(fff)", name, (double)found.x, (double)found.y, (double)found.z);

@@ -31,6 +31,7 @@
 #include "scrap/app.h"
 #include "scrap/console.h"
 #include "scrap/coop.h"
+#include "scrap/game.h"
 #include "scrap/players.h"
 #include "scrap/scrap.h"
 #include "scrap/script.h"
@@ -290,9 +291,9 @@ static byte Cc_AddInterfaceContent(const nativeVal_t *id) {
 	nativeVal_t *chars = Mode_V(&t), *avl = Mode_V(&t), *sv = Mode_V(&t), *control = Mode_V(&t), *none = Mode_V(&t);
 	nativeVal_t *name = Mode_V(&t);
 	int pid = 0, total = -1, count = 0;
-	/* not in the original: on a -mp2 instance the interface opens on the client of the machine's player
+	/* not in the original: on an instance the interface opens on the client of the machine's player
 	 * (include/scrap/uichan.h), on a coop instance on the member's client */
-	if (Ui_Conv() || Coop_ConvMenu()) {
+	if (Ui_Conv()) {
 		return Mode_Done(&t, 1);
 	}
 	if (!Mode_Import("Menu") || !PORT_CALL(Menu, InitMenuSys, NULL, "i", 0L) ||
@@ -402,7 +403,7 @@ static byte Cc_EnterCharConversor(const nativeVal_t *uname, const nativeVal_t *c
 		Mode_Lang("NoActiveConversorsMessage", cad);
 		return Mode_Done(&t, Mode_SpeechMsg(cad));
 	}
-	/* not in the original: on a -mp2 instance a conversor another player uses is refused with the message of a
+	/* not in the original: on an instance a conversor another player uses is refused with the message of a
 	 * conversor that does not work, else it is this player's until its end (include/scrap/uichan.h) */
 	if (cname->type == NV_STR && Ui_MachineBusy(Native_Text(cname), "NoActiveConversorsMessage")) {
 		return Mode_Done(&t, 1);
@@ -451,7 +452,7 @@ static byte Cc_Fx(long step) {
 	byte ok = Cc_G("_usrName", &u) && Cc_G("_charName", &c);
 	/* not in the original: on an instance (a coop member, a sandbox player) a player that died or left in the machine
 	 * has no character for the effect */
-	if (ok && (Coop_On() || g_Instance) && u.type == NV_STR && !World_FindEntity(Native_Text(&u))) {
+	if (ok && (Coop_On() || Net_Side() == NET_INSTANCE) && u.type == NV_STR && !World_FindEntity(Native_Text(&u))) {
 		Con_Printf("conversor: the conversor's character %s is gone\n", Native_Text(&u));
 	} else {
 		ok = ok && PORT_CALL(SFX, CharacterConversor, NULL, "vvi", &u, &c, step);
@@ -496,7 +497,7 @@ static byte Cc_EndOfScene(const nativeVal_t *ename) {
 			}
 		}
 	}
-	/* not in the original: the machine of a -mp2 instance's player is free again (include/scrap/uichan.h) */
+	/* not in the original: the machine of an instance's player is free again (include/scrap/uichan.h) */
 	Ui_MachineFree();
 	return Mode_Done(&t, Mode_VObj(usr, "Pos", pos) && PORT_CALL(SLogic, SendSentinelToWatch, NULL, "v", pos));
 }
@@ -508,9 +509,9 @@ static byte Cc_ExitWorld(void) {
 
 /* ExitCharConversor(id, control): the player appears again, the interface closes */
 static byte Cc_ExitCharConversor(const nativeVal_t *id) {
-	/* not in the original: Escape in the interface of a -mp2 instance or a coop instance on the player's client goes
+	/* not in the original: Escape in the interface of an instance or a coop instance on the player's client goes
 	 * there (include/scrap/uichan.h, include/scrap/coop.h) */
-	if (Ui_ClientConv("") || Coop_ClientConverted("")) {
+	if (Ui_ClientConv("")) {
 		return 1;
 	}
 	return Mode_Import("Menu") && Cc_ExitWorld() && PORT_CALL(Menu, BackToGame, NULL, "v", id);
@@ -586,8 +587,8 @@ static byte Cc_ConvertExecute(void) {
 	if (in <= 0) {
 		return Mode_Done(&t, in == 0);
 	}
-	/* not in the original: the pick in the interface of a -mp2 instance or a coop instance goes to the instance */
-	if (ch->type == NV_STR && (Ui_ClientConv(Native_Text(ch)) || Coop_ClientConverted(Native_Text(ch)))) {
+	/* not in the original: the pick in the interface of an instance or a coop instance goes to the instance */
+	if (ch->type == NV_STR && Ui_ClientConv(Native_Text(ch))) {
 		return Mode_Done(&t, 1);
 	}
 	/* ExitCharConversor(0, KONTROL) after the conversion */
@@ -693,7 +694,7 @@ static byte Cc_Possession(const nativeVal_t *uname, const nativeVal_t *pname) {
 	}
 	/* not in the original: on an instance a player's body is nobody else's, and a body another player took in this
 	 * frame (deleted at its end) is gone */
-	if (go > 0 && g_Instance && ent->type == NV_ENT && Native_Ent(ent) && (Players_Is(Native_Ent(ent)) ||
+	if (go > 0 && Net_Side() == NET_INSTANCE && ent->type == NV_ENT && Native_Ent(ent) && (Players_Is(Native_Ent(ent)) ||
 		Native_Ent(ent)->deadNode.target)) {
 		Con_Printf("conversor: %s is not free for a possession\n", Native_Ent(ent)->name);
 		go = 0;

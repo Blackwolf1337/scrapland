@@ -12,7 +12,7 @@
  * The talk trace of the tests (SCRAP_TALK_TRACE=1 in the environment, off otherwise): the sinks of the conversations
  * (the speech text and its end, the speech callback, the voices, the talk voice, the head of the monitor, the message)
  * print one line each, "talk <world time> <context> <op> <fields>", context the player of an instance's context
- * ("p0"), "w" for its world, "-" elsewhere. A single player game and a -mp2 client print the same lines for the same
+ * ("p0"), "w" for its world, "-" elsewhere. A single player game and a client print the same lines for the same
  * conversation (the client plays the records through the same sinks), so tools compare them.
  */
 #ifndef SCRAP_NETAUDIT_H
@@ -39,7 +39,7 @@ typedef enum {
 	NA_VISIBLE,			/* reads of the render flag and the camera distance on a headless process */
 	NA_CREATE,			/* the replication v2 (include/scrap/repent.h): entities a client made itself and deleted,
 						   variables without a tag */
-	NA_PREDICT,			/* the own entity's prediction on a -mp2 client (include/scrap/play.h): corrections by what
+	NA_PREDICT,			/* the own entity's prediction on a client (include/scrap/play.h): corrections by what
 						   differed, presentation muted in a replay, events left to the server */
 	NA_CENSUS,			/* the samples played and the debris systems dropped by name (the census of the tests) */
 	NA_CATS

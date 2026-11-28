@@ -20,6 +20,7 @@
  */
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/play.h"
 #include "scrap/players.h"
 #include "scrap/pres.h"
@@ -620,8 +621,8 @@ static byte Veh_DeathSingle(const nativeVal_t *v, const nativeVal_t *looser, con
 	}
 	/* the instance: the cost of a player's own ship lost is the instance's (src/game/App/Replicate.c Rep_Death); with
 	 * single player's flows (Rep_SpFlows) its owner's hangar loses it as single player's does, in the owner's context */
-	int owner = Players_Net() && Rep_SpFlows() && v->type == NV_ENT ? Players_ShipOwner(Native_Ent(v)) : -1;
-	byte none = Players_Net() && owner < 0;
+	int owner = Net_Side() == NET_INSTANCE && Rep_SpFlows() && v->type == NV_ENT ? Players_ShipOwner(Native_Ent(v)) : -1;
+	byte none = Net_Side() == NET_INSTANCE && owner < 0;
 	int was = Players_Current();
 	if (owner >= 0) {
 		Players_Enter(owner);
@@ -745,16 +746,16 @@ static byte Veh_SwitchViewN(const nativeVal_t *camName, const nativeVal_t *id) {
 		!Mode_VObj(cam, "MainTarget", m)) {
 		return Mode_Done(&t, 0);
 	}
-	/* not in the original: the camera of a -mp2 client lost its target as the instance removed it (the member's ship
+	/* not in the original: the camera of a client lost its target as the instance removed it (the member's ship
 	 * that died, freed while the camera followed it); the client's camera follows its own entity itself (Play.c), so
 	 * there is no control to give (the set on the gone entity was a TypeError after each death) */
-	if (g_Watch && g_Mp2 && !Native_True(ply)) {
+	if (Net_Side() == NET_CLIENT && !Native_True(ply)) {
 		return Mode_Done(&t, 1);
 	}
 	return Mode_Done(&t, Mode_VSet(ply, "UsrControl", !Native_Compare(tg, m) ? id : Mode_I(&t, -1)));
 }
 
-/* SetActiveCam(ply, cam, id): camera cam of player id follows ply (a -mp2 client's camera follows its own entity
+/* SetActiveCam(ply, cam, id): camera cam of player id follows ply (a client's camera follows its own entity
  * itself, Play.c: no presentation record, include/scrap/pres.h) */
 static byte Veh_SetActiveCamN(const nativeVal_t *plyName, const nativeVal_t *camName, const nativeVal_t *id) {
 	modeVals_t t = { .n = 0 };

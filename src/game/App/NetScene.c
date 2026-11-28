@@ -1,5 +1,5 @@
 /*
- * The cutscenes in every mode of the second multiplayer design (stage 4.5, -mp2), see include/scrap/netscene.h: the
+ * The cutscenes in every mode of the second multiplayer design (stage 4.5), see include/scrap/netscene.h: the
  * scene's audience and records on the instance, the skips and the coop rule, the client's playback from its own
  * tables with the server's replicas, the scene screenshots of the tests. Not in the original.
  */
@@ -37,6 +37,7 @@
 #include "game/Script/levels/Levels.h"
 
 #include "../Global/testchannel.h"
+#include "game/App/NetInt.h"
 
 #define NS_NAME 128
 #define NS_FIXED_SECS 600.0f		/* a fixed camera's path holds this long (a new camera of the server ends it) */
@@ -93,7 +94,7 @@ static struct {
 /* ---- instance ---- */
 
 byte NetScene_Derives(void) {
-	return g_Mp2 && g_Instance;
+	return g_Instance;
 }
 
 byte NetScene_On(void) {
@@ -866,7 +867,7 @@ static cEntity *NetScene_Playing(void) {
 	if (g_Instance) {
 		return NULL;
 	}
-	if (g_Mp2 && g_Play) {
+	if (g_Play) {
 		return ns.cOn ? World_FindEntity(ns.cEnt) : NULL;
 	}
 	nativeVal_t cur = { 0 };
@@ -1006,13 +1007,11 @@ void NetScene_Verb(tcBuf *b, const char *arg) {
 	int player = PLAYERS_NONE;
 	int n = sscanf(arg ? arg : "", "%31s %63s %d", word, what, &player);
 	if (n < 1 || !strcmp(word, "state")) {
-		TC_Addf(b, "scene: %s\n", !g_Mp2 ? "single player" : g_Instance ? "instance" : "client");
-		if (!g_Mp2) {
-			/* single player: the time line below */
-		} else if (g_Instance) {
+		TC_Addf(b, "scene: %s\n", g_Instance ? "instance" : g_Watch ? "client" : "single player");
+		if (g_Instance) {
 			TC_Addf(b, "server\t%s\t%s\tplayer %d\tmask %llx\tskips %llx\n", ns.on ? ns.cls : "-", ns.on ? ns.ent : "-",
 				ns.player, (unsigned long long)ns.mask, (unsigned long long)ns.skips);
-		} else {
+		} else if (g_Watch) {
 			TC_Addf(b, "client\t%s\t%s\tlinked %d\thidden %d\n", ns.cOn ? ns.cCls : "-", ns.cOn ? ns.cEnt : "-", ns.linked,
 				ns.nhid);
 			for (int k = 0; k < NS_CAMWAITS; k++) {

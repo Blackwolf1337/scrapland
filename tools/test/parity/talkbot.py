@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A bot that talks to characters, in single player or as a -mp2 client (stage 4.3 gate).
+"""A bot that talks to characters, in single player or as a client (stage 4.3 gate).
 
   talkbot.py sp <sp game> <npc>[:<nexts>,<nexts>,...] ...
   talkbot.py mp <instance game> <level> <client game> <player> <npc>[:<nexts>,...] ...

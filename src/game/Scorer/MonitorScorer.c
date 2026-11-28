@@ -848,9 +848,7 @@ static void cMonitorScorer_SetAnim(cScorerItem *base, int anim) {
 void Scorer_SetHeadMonitor(const char *a, const char *b, int c) {
 	NetAudit_Site(NA_HUD, "hud.headmonitor");
 	NetAudit_Talk("head", "%s \"%s\" %d", a, b, c);
-	if (g_Mp2) {
-		Pres_HeadMonitor(a, b, c);
-	}
+	Pres_HeadMonitor(a, b, c);
 	Str_Copy(g_HeadMonitorName, a, 0x80);
 	Str_Copy(g_HeadMonitorText, b, 0x80);
 	g_HeadMonitorAnim = c;

@@ -45,6 +45,7 @@
 #include "scrap/weaps2.h"
 #include "scrap/viewers.h"
 #include "scrap/world.h"
+#include "game/App/NetInt.h"
 
 #define WATCH_SAMPLES 8
 #define WATCH_FOLLOW_JUMP 0.25		/* s: the drawn server time further off its target is taken at once */
@@ -55,11 +56,9 @@
 #define WATCH_ACK_MS 50				/* an ack at least this often */
 #define WATCH_STATUS_MS 10000
 #define WATCH_CAM_NAME "WatchCam"
-#define WATCH_NAME "netrep%d_%u"
 #define WATCH_CONNECT_MS 15000		/* the first frames after a level load can be slow */
 #define WATCH_RETRIES 5
 #define WATCH_AHEAD_RADIUS 25000.0f	/* units: the proxies this near move to the predicted tick (Watch_ProxiesAt) */
-#define WATCH_MISSILE_LIFE 1e9f		/* s: a missile proxy ends when the instance's missile does, not by itself */
 
 enum { WATCH_OFF, WATCH_CONNECTING, WATCH_HELLO, WATCH_LEVEL, WATCH_RUN, WATCH_GONE };
 
@@ -104,10 +103,7 @@ static struct {
 	Net2Addr server;
 	byte taken;						/* a message taken since the last ack */
 	cEntity *cam;
-	FILE *log;
 	uint32_t msgs, notTaken, proxies, shots;
-	uint32_t records;				/* things made of the instance's static records */
-	uint32_t made;					/* proxies made: their names stay unique while a deleted one waits */
 	uint64_t bytes;
 	byte playDue;					/* the own player's step of this frame waits for the input update (Watch_FrameInput) */
 	WatchProxy px[NETREP_MAX_ENTS];
@@ -131,7 +127,7 @@ static double Watch_Now(void) {
 
 /* ---- the proxies ---- */
 
-/* -mp2: ships whose slot left the snapshot stay a moment, inactive as the server's dying ship goes, for the records of
+/* ships whose slot left the snapshot stay a moment, inactive as the server's dying ship goes, for the records of
  * their death that name them and come after the snapshot (a record sent again after a loss) */
 #define WATCH_GONE_MAX 8
 #define WATCH_GONE_NS 1000000000ull
@@ -170,7 +166,7 @@ void Watch_GoneRelease(const char *name) {
 static byte Watch_KeepGone(int slot) {
 	WatchProxy *p = &watch.px[slot];
 	cEntity *e = p->e;
-	if (!g_Mp2 || !e || !Entity_IsType(e, TYEN_VEHICLE) || World_FindEntity(e->name) != e) {
+	if (!e || !Entity_IsType(e, TYEN_VEHICLE) || World_FindEntity(e->name) != e) {
 		return 0;
 	}
 	int k = 0;
@@ -208,34 +204,16 @@ static void Watch_Free(int slot) {
 		/* the scene entity of a scene that plays here: the camera off its model first (include/scrap/netscene.h) */
 		NetScene_ClientGone(p->e);
 		cEntity_Del(p->e);
-		if (g_Mp2) {
-			/* out of the collision grid now: the own prediction steps before the world's frame deletes it (a new own
-			 * ship catching up to the input tick touched the replica of the same ship it replaced) */
-			byte active = p->e->active;
-			p->e->active = 0;
-			Grid_Add(&g_pWorld->grid, p->e);
-			p->e->active = active;
-		}
+		/* out of the collision grid now: the own prediction steps before the world's frame deletes it (a new own ship
+		 * catching up to the input tick touched the replica of the same ship it replaced) */
+		byte active = p->e->active;
+		p->e->active = 0;
+		Grid_Add(&g_pWorld->grid, p->e);
+		p->e->active = active;
 		watch.proxies--;
 	}
 	p->e = NULL;
 	p->n = 0;
-}
-
-/* the model file or its compiled .sm3 (the loader takes either) */
-byte Watch_ModelExists(const char *path) {
-	char alt[260];
-	size_t n = strlen(path);
-
-	if (File_Exists(path)) {
-		return 1;
-	}
-	if (n < 4 || n >= sizeof(alt) || path[n - 4] != '.') {
-		return 0;
-	}
-	memcpy(alt, path, n + 1);
-	memcpy(alt + n - 3, "sm3", 3);
-	return File_Exists(alt);
 }
 
 static float Watch_DistSq(const cEntity *a, const cEntity *b) {
@@ -248,52 +226,6 @@ cEntity *Watch_SlotEntity(int slot) {
 		return NULL;
 	}
 	return slot == Play_OwnSlot() ? Play_Entity() : watch.px[slot].e;
-}
-
-/* a missile proxy of M|model|weapon|effect|level: a Swarm's or an Inferno's as the network copy of the game makes it
- * (its bees, trails and engine sound; its hit effects), another one with its model and embedded effect; the bees of
- * life, fired by the entity of the slot view[0] - 1 */
-static cEntity *Watch_Missile(const char *name, char *const *part, int n, const NetRepState *st) {
-	vec3_t pos = { NetRep_UPos(st->pos[0]), NetRep_UPos(st->pos[1]), NetRep_UPos(st->pos[2]) };
-	vec3_t dir = { NetRep_UAng(st->ang[0]), NetRep_UAng(st->ang[1]), NetRep_UAng(st->ang[2]) };
-	int weap = n > 2 ? crt_atoi(part[2]) : 0, fx = n > 3 ? crt_atoi(part[3]) : 0, level = n > 4 ? crt_atoi(part[4]) : 0;
-	cEntity *parent = Watch_SlotEntity((int)st->view[0] - 1);
-	cEntity *e;
-
-	if (weap == MISSILE_WEAP_SWARM || weap == MISSILE_WEAP_INFERNO) {
-		e = weap == MISSILE_WEAP_SWARM ? Swarm_NetCreate(name, pos, dir) : Inferno_NetCreate(name, pos, dir);
-		if (!e) {
-			return NULL;
-		}
-		Obj(e)->replica = 1;
-		cMissileEntity_SetParent(Missile(e), parent ? parent->name : "");
-		if (weap == MISSILE_WEAP_SWARM) {
-			Swarm_NetSetUp(name);
-		} else {
-			Inferno_NetSetUp(name);
-		}
-		Missile(e)->level = level;
-		cMissileEntity_SetSwarm(Missile(e), st->life);
-	} else {
-		if (part[1][0] && !Watch_ModelExists(part[1])) {
-			return NULL;
-		}
-		e = cWorld_CreateEntity(g_pWorld, name, pos.x, pos.y, pos.z, TYEN_MISSILE);
-		if (!e) {
-			return NULL;
-		}
-		Obj(e)->replica = 1;
-		Obj_SetAng(e, &dir);
-		if (part[1][0]) {
-			Entity_SetModel(e, part[1], 1.0f, 1.0f, 1.0f, 0);
-		}
-		if (fx > MISSILE_FX_NONE && fx < MISSILE_FXS) {
-			Entity_SetEmbeddedFX(e, g_MissileFXNames[fx]);
-		}
-		cMissileEntity_SetParent(Missile(e), parent ? parent->name : "");
-	}
-	cMissileEntity_SetLifeTime(Missile(e), WATCH_MISSILE_LIFE);
-	return e;
 }
 
 /* the instance's missile hit: bees lost (its life fell) or the end of it (it went off, or its slot went away while it
@@ -314,101 +246,6 @@ static void Watch_MissileHit(WatchProxy *p, const NetRepState *st, byte end) {
 		Entity_SetPos(e, &at);
 	}
 	cMissileEntity_Hit(m, lost, 0.0f);
-}
-
-/* S|model|pilot|motor 0..3|class|weapon slots|T for the rail traffic, C|class or M|model|weapon|effect|level
- * (Replicate.c) */
-cEntity *Watch_Build(const char *name, int kind, const char *look, const NetRepState *st, byte proxy) {
-	char buf[NETREP_LOOK_MAX + 1];
-	char *part[10];
-	int n = 0;
-
-	Str_Copy(buf, look, sizeof(buf));
-	for (char *p = buf; n < 10;) {
-		part[n++] = p;
-		p = strchr(p, '|');
-		if (!p) {
-			break;
-		}
-		*p++ = 0;
-	}
-	if (World_FindEntity(name)) {
-		return NULL;
-	}
-	float x = NetRep_UPos(st->pos[0]), y = NetRep_UPos(st->pos[1]), z = NetRep_UPos(st->pos[2]);
-	if (kind == NETREP_CHAR && n >= 2 && part[1][0]) {
-		cEntity *e = cWorld_CreateEntity(g_pWorld, name, x, y, z, TYEN_WALKCHAR);
-		if (e) {
-			Obj(e)->replica = proxy;
-			/* a class the level does not load (a player's of the freeroam factions) */
-			Faction_EnsureClass(part[1]);
-			WithLife_SetActCtrl(e, part[1]);
-			Con_Printf("watch: character %s (%s) at %.0f %.0f %.0f\n", name, part[1], (double)x, (double)y, (double)z);
-		}
-		return e;
-	}
-	if (kind == NETREP_MISSILE && n >= 2) {
-		return Watch_Missile(name, part, n, st);
-	}
-	/* an item the instance made after the level's start (I|model): seen, not taken here */
-	if (kind == NETREP_ITEM && n >= 2) {
-		if (part[1][0] && !Watch_ModelExists(part[1])) {
-			return NULL;
-		}
-		cEntity *e = cWorld_CreateEntity(g_pWorld, name, x, y, z, "item");
-		if (e) {
-			Obj(e)->replica = proxy;
-			if (part[1][0]) {
-				Entity_SetModel(e, part[1], 1.0f, 1.0f, 1.0f, 0);
-			}
-		}
-		return e;
-	}
-	if (kind != NETREP_SHIP || n < 8) {
-		return NULL;
-	}
-	/* a model this game does not have would stop it in the loader */
-	if (part[1][0] && !Watch_ModelExists(part[1])) {
-		Con_Printf("watch: no model %s for %s\n", part[1], name);
-		return NULL;
-	}
-	cEntity *e = cWorld_CreateEntity(g_pWorld, name, x, y, z, TYEN_CAR);
-	if (!e) {
-		return NULL;
-	}
-	Obj(e)->replica = proxy;
-	/* the rail traffic's embedded effect, chosen when the model comes (the client's copy has no AI state) */
-	if (n > 9 && part[9][0] == 'T') {
-		Veh(e)->traffic.active = 1;
-	}
-	if (part[1][0]) {
-		Entity_SetModel(e, part[1], 1.0f, 1.0f, 1.0f, 0);
-	}
-	if (part[7][0]) {
-		WithLife_SetActCtrl(e, part[7]);
-	}
-	for (int i = 0; i < 4; i++) {
-		char var[8];
-		Str_PrintfQuiet(var, sizeof(var), "MEng%d", i);
-		if (part[3 + i][0]) {
-			Entity_VarS(e, var, &part[3 + i], 1);
-		}
-	}
-	if (part[2][0]) {
-		Entity_VarS(e, "MPil0", &part[2], 1);
-	}
-	/* the weapons mounted where the instance has them (the effects of the shots start at them) */
-	if (n > 8 && part[8][0]) {
-		Entity_VarS(e, "WeapList", &part[8], 1);
-	}
-	int one = 1;
-	Entity_VarI(e, "isInit", &one, 1);
-	/* the sounds of its motors, weapons and crashes by its model (Vehicles.SetProperties of single player); a -mp2
-	 * replica gets the server's sound items from its journal (a ship without weapons, an asteroid, has fewer) */
-	if (!g_Mp2 && (!Mode_Import("OutSound") || !PORT_CALL(OutSound, SetVehicleSounds, NULL, "s", name))) {
-		Native_ErrPrint();
-	}
-	return e;
 }
 
 static void Watch_Sample(WatchProxy *p, uint32_t tick, const NetRepState *st) {
@@ -462,36 +299,22 @@ void Watch_Attach(int slot, cEntity *e, int kind, uint32_t tick, const NetRepSta
 }
 
 static void Ev_Create(void *ctx, int slot, int kind, const char *look, uint32_t tick, const NetRepState *st) {
-	char name[32];
 	(void)ctx;
+	(void)kind;
+	(void)look;
+	(void)tick;
+	(void)st;
 	Watch_Free(slot);
-	if (g_Mp2) {
-		/* made once its create message is there too (ReplicaEnt_Frame) */
-		if (slot == Play_OwnSlot()) {
-			Play_OwnRemove();
-		}
-		ReplicaEnt_Want(slot);
-		return;
-	}
+	/* made once its create message is there too (ReplicaEnt_Frame) */
 	if (slot == Play_OwnSlot()) {
-		Play_OwnCreate(kind, look, tick, st);
-		return;
+		Play_OwnRemove();
 	}
-	WatchProxy *p = &watch.px[slot];
-	Str_PrintfQuiet(name, sizeof(name), WATCH_NAME, slot, ++watch.made);
-	p->e = Watch_Build(name, kind, look, st, 1);
-	p->kind = kind;
-	if (p->e) {
-		watch.proxies++;
-		Watch_Sample(p, tick, st);
-	}
+	ReplicaEnt_Want(slot);
 }
 
 static void Ev_Update(void *ctx, int slot, uint32_t tick, const NetRepState *st) {
 	(void)ctx;
-	if (g_Mp2) {
-		ReplicaEnt_Update(slot, st);
-	}
+	ReplicaEnt_Update(slot, st);
 	if (slot == Play_OwnSlot()) {
 		Play_OwnUpdate(tick, st);
 	} else if (watch.px[slot].e) {
@@ -501,9 +324,7 @@ static void Ev_Update(void *ctx, int slot, uint32_t tick, const NetRepState *st)
 
 static void Ev_Remove(void *ctx, int slot) {
 	(void)ctx;
-	if (g_Mp2) {
-		ReplicaEnt_Unwant(slot);
-	}
+	ReplicaEnt_Unwant(slot);
 	if (slot == Play_OwnSlot()) {
 		Play_OwnGone();
 	}
@@ -529,11 +350,7 @@ static void Watch_Player(const uint8_t *data, int size) {
 	const NetRepState *st = NetRepCli_State(watch.view, slot, &k, &look);
 	if (st && watch.px[slot].e) {
 		Watch_Free(slot);
-		if (g_Mp2) {
-			ReplicaEnt_OwnCreate(slot, k, NetRepCli_LookString(watch.view, look), NetRepCli_Tick(watch.view), st);
-		} else {
-			Play_OwnCreate(k, NetRepCli_LookString(watch.view, look), NetRepCli_Tick(watch.view), st);
-		}
+		ReplicaEnt_OwnCreate(slot, k, NetRepCli_LookString(watch.view, look), NetRepCli_Tick(watch.view), st);
 	}
 }
 
@@ -733,13 +550,12 @@ void Watch_ProxiesBack(void) {
 }
 
 /* the proxy at server time rt */
-static void Watch_Place(int slot, WatchProxy *p, double rt, float dt) {
+static void Watch_Place(WatchProxy *p, double rt, float dt) {
 	cEntity *e = p->e;
 	cWithLifeEntity *w = WLife(e);
 	cObjEntity *o = Obj(e);
 	vec3_t pos, ang, vel, rot = { 0.0f, 0.0f, 0.0f };
-	float rates[NETREP_LAYERS], f, ext;
-	uint16_t act[NETREP_LAYERS];
+	float f, ext;
 	const WatchSample *a, *b;
 
 	if (Ui_ClientKeeps(e)) {
@@ -765,9 +581,7 @@ static void Watch_Place(int slot, WatchProxy *p, double rt, float dt) {
 		if (((sa->flags & NETREP_FL_ACTIVE) != 0) != e->active) {
 			Entity_SetActive(e, (sa->flags & NETREP_FL_ACTIVE) != 0);
 		}
-		if (g_Mp2) {
-			ReplicaEnt_Present(e, p->kind, sa, sb, span, f, dt);
-		}
+		ReplicaEnt_Present(e, p->kind, sa, sb, span, f, dt);
 		return;
 	}
 	float *pv = &pos.x, *av = &ang.x, *vv = &vel.x, *rv = &rot.x;
@@ -780,7 +594,7 @@ static void Watch_Place(int slot, WatchProxy *p, double rt, float dt) {
 			rv[k] = (float)(int16_t)(uint16_t)(sb->ang[k] - sa->ang[k]) / NETREP_ANG_SCALE / (float)(b->t - a->t);
 		}
 	}
-	if (g_Mp2 && o->mod.link.target) {
+	if (o->mod.link.target) {
 		/* a replica linked to another model's node (a scene's actors) is placed by its link in its update; a jump
 		 * to the samples' place and back each frame would lose the model's room of an indoor level. Its own angles
 		 * stay the server's (drawn by them without UseLinkAng: Junkyard's lifeboat on its platform) */
@@ -804,7 +618,7 @@ static void Watch_Place(int slot, WatchProxy *p, double rt, float dt) {
 		Watch_MissileHit(p, sn, !(sn->flags & NETREP_FL_ACTIVE));
 		on = on && e->active;
 	}
-	if (g_Mp2 && p->kind == NETREP_SHIP) {
+	if (p->kind == NETREP_SHIP) {
 		/* the life before the switch: a ship that dies goes off with its life at 0 (the death trail of its motors,
 		 * cVehicleMotorsEffects_Stop) */
 		w->life = sa->life;
@@ -842,43 +656,13 @@ static void Watch_Place(int slot, WatchProxy *p, double rt, float dt) {
 		c->viewVel = (vec3_t){ 0.0f, 0.0f, 0.0f };
 		c->falling = (sa->flags & NETREP_FL_FALLING) != 0;
 		c->walking = (sa->flags & NETREP_FL_WALKING) != 0;
-		/* the action of the sample before; its rate from the time it went on between the two samples */
-		for (int l = 0; l < NETREP_LAYERS; l++) {
-			act[l] = sa->act[l];
-			float ta = sa->actTime[l] / 1000.0f, tb = sb->actTime[l] / 1000.0f;
-			rates[l] = b != a && sb->act[l] == sa->act[l] && tb > ta ? (tb - ta) / (float)(b->t - a->t) : 0.0f;
-			rates[l] = rates[l] > 4.0f ? 4.0f : rates[l];
-		}
-		if (w->actCtrl && w->actCtrl->cls && !g_Mp2) {
-			/* only the sounds: the effect events look entities up by the instance's names, which the watcher's
-			 * replicas do not have (the v2's replicas have them: ReplicaEnt_Present drives all layers) */
-			cActCtrl_NetDrive(w->actCtrl, act, rates, NULL, NETREP_LAYERS, dt, Event_IsSound);
-		}
 		cWalkCharEntity_NetWalking(e, c->walking);
 	}
-	if (g_Mp2) {
-		ReplicaEnt_Present(e, p->kind, sa, sb, span, f, dt);
-	}
-	if (watch.log && rt >= p->s[0].t) {
-		fprintf(watch.log, "%.4f,%d,%.2f,%.2f,%.2f\n", rt, slot, (double)pos.x, (double)pos.y, (double)pos.z);
-	}
+	ReplicaEnt_Present(e, p->kind, sa, sb, span, f, dt);
 }
 
 byte Watch_ArenaWorld(void) {
 	return (watch.welcome & REP_WELCOME_ARENA) != 0;
-}
-
-/* characters and ships the level scripts made: the instance has the real ones (the rail traffic too) */
-static void Watch_Purge(void) {
-	for (cEntity *e = cWorld_GetFirstEntity(g_pWorld); e; e = cEntity_Next(e)) {
-		if (e->deadNode.target || (!Entity_IsType(e, TYEN_CAR) && !Entity_IsType(e, TYEN_WALKCHAR)) ||
-			e == Play_Entity()) {
-			continue;
-		}
-		if (!Obj(e)->replica && !Coop_ClientKeeps(e)) {
-			cEntity_Del(e);
-		}
-	}
 }
 
 /* ---- the camera ---- */
@@ -934,13 +718,6 @@ static void Watch_Start(void) {
 		Con_Errorf("watch: no Net2 client (error %d)\n", err);
 		return;
 	}
-	const char *path = getenv("SCRAP_REPLOG");
-	if (path && *path) {
-		watch.log = fopen(path, "w");
-		if (watch.log) {
-			fputs("time,slot,x,y,z\n", watch.log);
-		}
-	}
 	watch.phase = WATCH_CONNECTING;
 	Con_Printf("watch: connecting to %s\n", watch.addr);
 }
@@ -973,83 +750,6 @@ static void Watch_Snapshot(const uint8_t *data, int size) {
 	double now = Watch_Now();
 	NetRepDelay_Sample(&watch.delay, &watch.clock, NetRepCli_Tick(watch.view), now, watch.rtt);
 	NetRepClock_Sample(&watch.clock, NetRepCli_Tick(watch.view), now, watch.rtt);
-}
-
-/* the static records of the instance (REP_MSG_STATICS): the things its level's start made that this game's start did
- * not, made here to be seen (no physics, no uses: the instance has them) */
-static void Watch_Records(const uint8_t *data, int size) {
-	NetRepReader r;
-	char name[REP_RECORD_NAME], cls[32], model[256], act[64];
-
-	NetRepReader_Init(&r, data, size);
-	NetRep_GetU8(&r);
-	int n = (int)NetRep_GetU8(&r);
-	for (int i = 0; i < n && !r.bad; i++) {
-		NetRep_GetStr(&r, name, sizeof(name));
-		NetRep_GetStr(&r, cls, sizeof(cls));
-		NetRep_GetStr(&r, model, sizeof(model));
-		NetRep_GetStr(&r, act, sizeof(act));
-		vec3_t pos, ang;
-		pos.x = NetRep_UPos(NetRep_GetSVar(&r));
-		pos.y = NetRep_UPos(NetRep_GetSVar(&r));
-		pos.z = NetRep_UPos(NetRep_GetSVar(&r));
-		ang.x = NetRep_UAng((uint16_t)NetRep_GetU16(&r));
-		ang.y = NetRep_UAng((uint16_t)NetRep_GetU16(&r));
-		ang.z = NetRep_UAng((uint16_t)NetRep_GetU16(&r));
-		int on = (int)NetRep_GetU8(&r);
-		cEntity *own = r.bad || !name[0] ? NULL : World_FindEntity(name);
-		if (own && Coop_Client() && !Entity_IsType(own, TYEN_CAR) && !Entity_IsType(own, TYEN_WALKCHAR) &&
-			own->active != (on == REP_STATIC_ON)) {
-			/* a coop member's level start runs no mission: what the instance's mission hid or showed at its start */
-			Entity_SetActive(own, on == REP_STATIC_ON);
-			Con_Printf("coop: %s %s as on the instance\n", name, on == REP_STATIC_ON ? "shown" : "hidden");
-		}
-		if (r.bad || !name[0] || own) {
-			continue;
-		}
-		const char *type = !strcmp(cls, "item") ? "item" : !strcmp(cls, "Obj") ? "Obj" :
-			!strcmp(cls, TYEN_WITH_LIFE) ? TYEN_WITH_LIFE : NULL;
-		if (!type || (model[0] && !Watch_ModelExists(model))) {
-			continue;
-		}
-		cEntity *e = cWorld_CreateEntity(g_pWorld, name, pos.x, pos.y, pos.z, type);
-		if (!e) {
-			continue;
-		}
-		Obj(e)->replica = 1;
-		if (act[0] && Entity_IsType(e, TYEN_WITH_LIFE)) {
-			WithLife_SetActCtrl(e, act);
-		}
-		if (model[0] && !CGameModel_IsLoaded(&Obj(e)->model)) {
-			Entity_SetModel(e, model, 1.0f, 1.0f, 1.0f, 0);
-		}
-		Obj_SetAng(e, &ang);
-		Entity_SetActive(e, on == REP_STATIC_ON);
-		watch.records++;
-	}
-}
-
-/* their changes (REP_MSG_STATICSET): on, off, gone */
-static void Watch_RecordSet(const uint8_t *data, int size) {
-	NetRepReader r;
-	char name[REP_RECORD_NAME];
-
-	NetRepReader_Init(&r, data, size);
-	NetRep_GetU8(&r);
-	int n = (int)NetRep_GetU8(&r);
-	for (int i = 0; i < n && !r.bad; i++) {
-		NetRep_GetStr(&r, name, sizeof(name));
-		int st = (int)NetRep_GetU8(&r);
-		cEntity *e = r.bad ? NULL : World_FindEntity(name);
-		if (!e || Entity_IsType(e, TYEN_CAR) || Entity_IsType(e, TYEN_WALKCHAR)) {
-			continue;
-		}
-		if (st == REP_STATIC_GONE) {
-			cEntity_Del(e);
-		} else if (e->active != (st == REP_STATIC_ON)) {
-			Entity_SetActive(e, st == REP_STATIC_ON);
-		}
-	}
 }
 
 /* the shots of the instance's ships: their effects on the proxies (the own ship's of a NetPl_LocalWeapon do not
@@ -1133,8 +833,8 @@ static void Watch_Metro(const uint8_t *data, int size) {
 		PlayFlow_Took(PLAYFLOW_METRO, door);
 		return;
 	}
-	/* a -mp2 client shows it headless too (its tests pick a station of the map: include/scrap/uichan.h) */
-	if ((g_Mp2 || !g_HeadlessPlay) && !PORT_CALL(Metro, OnUse, NULL, "ssss", Play_Entity()->name, door, "Travel", "")) {
+	/* a client shows it headless too (its tests pick a station of the map: include/scrap/uichan.h) */
+	if (!PORT_CALL(Metro, OnUse, NULL, "ssss", Play_Entity()->name, door, "Travel", "")) {
 		Native_ErrPrint();
 	}
 }
@@ -1332,24 +1032,14 @@ void Watch_PreFrame(void) {
 				Watch_Player(ev.data, ev.size);
 			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == COORD_MSG_METRO) {
 				Watch_Metro(ev.data, ev.size);
-			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == FACTION_MSG_STATUS) {
-				Faction_ClientMessage(ev.data, ev.size);
 			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == COOP_MSG) {
 				Coop_ClientMessage(ev.data, ev.size);
-			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == ARENA_MSG) {
-				Arena_ClientMessage(ev.data, ev.size);
 			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == REPENT_MSG) {
 				ReplicaEnt_Message(ev.data, ev.size);
-			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == PRES_MSG && g_Mp2) {
+			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == PRES_MSG) {
 				Pres_Message(ev.data, ev.size);
-			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == SPUTNIKS_MSG) {
-				Sputniks_ClientMessage(ev.data, ev.size);
-			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == UI_MSG && g_Mp2) {
+			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == UI_MSG) {
 				Ui_ClientMessage(ev.data, ev.size);
-			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == REP_MSG_STATICS && watch.phase == WATCH_RUN) {
-				Watch_Records(ev.data, ev.size);
-			} else if (ev.channel == REP_CH_RELIABLE && ev.data[0] == REP_MSG_STATICSET && watch.phase == WATCH_RUN) {
-				Watch_RecordSet(ev.data, ev.size);
 			} else if (ev.channel == REP_CH_UNRELIABLE && ev.data[0] == NETREP_MSG_SNAP && watch.phase == WATCH_RUN) {
 				Watch_Snapshot(ev.data, ev.size);
 			} else if (ev.channel == REP_CH_UNRELIABLE && ev.data[0] == NETREP_MSG_SHOTS && watch.phase == WATCH_RUN) {
@@ -1379,36 +1069,28 @@ void Watch_PreFrame(void) {
 		watch.lastNs = ns;
 		return;
 	}
-	if (g_Mp2) {
-		ReplicaEnt_Frame();
-		Pres_ClientFrame();
-	} else {
-		Watch_Purge();
-	}
+	ReplicaEnt_Frame();
+	Pres_ClientFrame();
 	float dt = watch.lastNs ? (float)((double)(ns - watch.lastNs) / 1e9) : 0.0f;
 	watch.lastNs = ns;
 	/* the proxies at the time of the newest samples (half a round trip ago) minus the interpolation delay */
 	double now = (double)ns / 1e9;
 	double delay = NetRepDelay_Step(&watch.delay, dt, watch.loss);
 	double rt = NetRepFollow_Step(&watch.follow, NetRepClock_Server(&watch.clock, now) - watch.rtt * 0.5 - delay, dt);
-	if (g_Mp2) {
-		/* tests: a scene screenshot due in this frame is drawn at its scene time exactly */
-		rt = NetScene_ShotServerTime(watch.shown, rt);
-	}
+	/* tests: a scene screenshot due in this frame is drawn at its scene time exactly */
+	rt = NetScene_ShotServerTime(watch.shown, rt);
 	watch.shown = rt;
-	if (g_Mp2) {
-		Pres_ClientShown(rt);
-	}
+	Pres_ClientShown(rt);
 	watch.playDue = g_Play;
 	for (int s = 0; s < NETREP_MAX_ENTS; s++) {
 		if (watch.px[s].e && watch.px[s].n) {
-			Watch_Place(s, &watch.px[s], rt, dt);
+			Watch_Place(&watch.px[s], rt, dt);
 		}
 	}
 	if (ns / 1000000 - watch.lastStatus >= WATCH_STATUS_MS) {
 		const vec3_t *c = watch.cam ? &((cCamControl *)watch.cam)->cam.pos : NULL;
-		Con_Printf("watch: %u proxies, %u records, %u messages %llu bytes, %u not taken, %u shots, server time %.2f, "
-			"delay %.0f ms (jitter %.1f ms), rtt %.0f ms, view %.0f %.0f %.0f\n", watch.proxies, watch.records, watch.msgs,
+		Con_Printf("watch: %u proxies, %u messages %llu bytes, %u not taken, %u shots, server time %.2f, "
+			"delay %.0f ms (jitter %.1f ms), rtt %.0f ms, view %.0f %.0f %.0f\n", watch.proxies, watch.msgs,
 			(unsigned long long)watch.bytes, watch.notTaken, watch.shots, rt, watch.delay.delay * 1000.0,
 			watch.delay.dev * 1000.0, watch.rtt * 1000.0, c ? (double)c->x : 0.0, c ? (double)c->y : 0.0,
 			c ? (double)c->z : 0.0);
@@ -1462,9 +1144,9 @@ void Watch_PostFrame(void) {
 	} else if (watch.phase == WATCH_RUN && (watch.taken || ms - watch.lastAck >= WATCH_ACK_MS) &&
 		NetRepCli_Ack(watch.view, &newest, &bits)) {
 		float v[3] = { 0.0f, 0.0f, 0.0f }, dir[3];
-		/* -mp2: a player without an own entity sends the pose of its camera (the server's viewer of the player, what
+		/* a player without an own entity sends the pose of its camera (the server's viewer of the player, what
 		 * it gets near: a spectator's or the death camera, the camera before the first entity) */
-		const cViewer *cv = g_Play && g_Mp2 && !Play_Entity() && Viewers_Count() ? Viewers_At(0) : NULL;
+		const cViewer *cv = g_Play && !Play_Entity() && Viewers_Count() ? Viewers_At(0) : NULL;
 		int size;
 		if (cv && cv->posed) {
 			v[0] = cv->pos.x;
@@ -1500,8 +1182,4 @@ void Watch_Close(void) {
 	}
 	NetRepCli_Destroy(watch.view);
 	watch.view = NULL;
-	if (watch.log) {
-		fclose(watch.log);
-		watch.log = NULL;
-	}
 }

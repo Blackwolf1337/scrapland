@@ -1,5 +1,5 @@
 /*
- * One UI transaction channel of the second multiplayer design (stage 4.4, -mp2; src/game/App/UiChan.c). Not in the
+ * One UI transaction channel of the second multiplayer design (stage 4.4; src/game/App/UiChan.c). Not in the
  * original.
  *
  * A UI module (tag UI of tools/script/netclass/module.tsv: the menus, the questions and text boxes, the conversor,
@@ -83,23 +83,23 @@ const char *Ui_Name(int ui);
 
 /* ---- instance ---- */
 
-/* a -mp2 instance: its interfaces open on the clients, the menu system's own state (Menu.InitMenuSys, BackToGame:
+/* an instance: its interfaces open on the clients, the menu system's own state (Menu.InitMenuSys, BackToGame:
  * the action set, the scorer, the time) is the client's */
 byte Ui_Instance(void);
 
 /* the interface opens on the client of the current player instead (each returns 1 when it went there, 0 when the
- * caller builds it as single player does: not a -mp2 instance) */
+ * caller builds it as single player does: not an instance) */
 byte Ui_YesNo(const char *title, const char *yes, const char *no);
 byte Ui_TextBox(const char *text);
 byte Ui_Conv(void);
 byte Ui_Metro(const char *usr, const char *door);
 byte Ui_Sputnik(void);
 byte Ui_ShipEdit(void);
-/* interface ui is open on the client of the current player (a -mp2 instance) */
+/* interface ui is open on the client of the current player (an instance) */
 byte Ui_Open(int ui);
 /* the news head of the monitor on the current player's HUD (NewsPanel.UseNewsPanel, EndOfNews) */
 void Ui_NewsHead(int on);
-/* a use of the machine named by the current player on a -mp2 instance: 1 when another player holds it (the use is
+/* a use of the machine named by the current player on an instance: 1 when another player holds it (the use is
  * refused with single player's message for a machine that cannot be used, msgKey a language text), else the
  * machine is the player's from now (released when its interface ends) */
 byte Ui_MachineBusy(const char *machine, const char *msgKey);
@@ -125,7 +125,7 @@ byte Ui_ClientKeeps(const struct cEntity *e);
 /* the conversor's pick on the client (cls "": Escape): to the instance, the interface closes; 0 when no interface of
  * the instance is open (single player goes on) */
 byte Ui_ClientConv(const char *cls);
-/* test (SCRAP_COOP_ANSWER on -mp2): the answer to the instance's question shown on the client; 0 when none shows */
+/* test (SCRAP_COOP_ANSWER): the answer to the instance's question shown on the client; 0 when none shows */
 byte Ui_ClientYesNo(int yes);
 /* Sputnik's screen or the ship editor closed on the client: the hangar and money to the instance; 0 when no such
  * interface of the instance is open */

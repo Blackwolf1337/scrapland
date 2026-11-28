@@ -1601,11 +1601,11 @@ static void TC_Talk(tcBuf *b, const char *arg) {
 	if (!strncmp(arg, "state", 5)) {
 		/* the money (an instance's player of the number given) and the save variables */
 		sscanf(arg + 5, "%d", &pl);
-		TC_Addf(b, "money %d\n", Players_Net() ? Players_Money(pl) : g_pWorld ? g_pWorld->money : 0);
+		TC_Addf(b, "money %d\n", Net_Side() == NET_INSTANCE ? Players_Money(pl) : g_pWorld ? g_pWorld->money : 0);
 		SaveVars_Each(TC_SaveVar, b);
 	} else if (sscanf(arg, "money %d %d", &money, &pl) >= 1) {
 		/* the money of single player or of an instance's player (a gate starts both games with the same) */
-		if (Players_Net()) {
+		if (Net_Side() == NET_INSTANCE) {
 			Players_SetMoney(pl, money);
 		} else if (g_pWorld) {
 			g_pWorld->money = money;
@@ -1659,7 +1659,7 @@ static void TC_Line(tcBuf *b, const char *line) {
 		return;
 	}
 	/* an instance's line of its standard input (a -host game's children have none): "iline goto 0 Sputnik 900 0" */
-	if (TC_Verb(line, "iline", &arg) && g_Instance) {
+	if (TC_Verb(line, "iline", &arg) && Net_Side() == NET_INSTANCE) {
 		char copy[256];
 		Str_Copy(copy, arg, sizeof(copy));
 		Instance_Line(copy);
@@ -1752,7 +1752,7 @@ static void TC_Line(tcBuf *b, const char *line) {
 	/* use <entity> [option]: player 0 uses the entity through its arrow (the instance's "use" line of
 	 * include/scrap/travel.h, here for single player: the same use in both) */
 	if (TC_Verb(line, "press", &arg) && g_Play) {
-		/* a -mp2 client: a button of its own player held a few ticks (include/scrap/play.h) */
+		/* a client: a button of its own player held a few ticks (include/scrap/play.h) */
 		char w[16];
 		int ticks = 0;
 		TC_Blanks(&arg);
@@ -2099,7 +2099,7 @@ static void TC_Start(void) {
 		return;
 	}
 	tc_step = e && !strcmp(e, "step") && TestDet_On();
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Str_Printf(tc_cmd, sizeof(tc_cmd), "test_cmd_%s.txt", Instance_Level());
 		Str_Printf(tc_reply, sizeof(tc_reply), "test_reply_%s.txt", Instance_Level());
 		Str_Printf(tc_tmp, sizeof(tc_tmp), "test_reply_%s.tmp", Instance_Level());

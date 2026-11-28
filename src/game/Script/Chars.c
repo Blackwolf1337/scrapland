@@ -278,10 +278,10 @@ static byte Ch_LocalLoadRes(const nativeVal_t *cr) {
 	if (!LvN_Item(cr, 0, name) || !Mode_Cat(&t, head, 2, Mode_S(&t, "import "), name)) {
 		return Mode_Done(&t, 0);
 	}
-	/* not in the original: a -mp2 instance whose level makes its players a character its start did not load the
+	/* not in the original: an instance whose level makes its players a character its start did not load the
 	 * library of (GDB's Bishop: single player came there as the bishop, Init preloaded it) preloads it here, and so
 	 * do its clients (the class of PRES_O_CHARRES) */
-	if (g_Mp2 && (g_Instance || g_Watch) && name->type == NV_STR) {
+	if ((Net_Side() == NET_INSTANCE || Net_Side() == NET_CLIENT) && name->type == NV_STR) {
 		SceneList_CharLib(Native_Text(name));
 	}
 	Native_Free(name);
@@ -292,8 +292,8 @@ static byte Ch_LocalLoadRes(const nativeVal_t *cr) {
 	Native_Free(name);
 	byte ok = LvN_Item(cr, 0, name) && Mode_SActV("GetClass", name, r) && LvN_Item(cr, 1, disc) &&
 		LvN_SetCls("Discardable", disc);
-	/* not in the original: the players of a -mp2 instance load the class too (include/scrap/pres.h) */
-	if (ok && g_Mp2 && name->type == NV_STR) {
+	/* not in the original: the players of an instance load the class too (include/scrap/pres.h) */
+	if (ok && name->type == NV_STR) {
 		Pres_CharRes(Native_Text(name));
 	}
 	return Mode_Done(&t, ok);

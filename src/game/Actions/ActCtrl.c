@@ -471,7 +471,7 @@ static void cActCtrl_UpdateShip(cActCtrl *self, float dt) {
 	}
 }
 
-/* the model of a -mp2 client's replica can play the action's animation (a scene's actor whose model the client has
+/* the model of a client's replica can play the action's animation (a scene's actor whose model the client has
  * not swapped like the server's: the action is left out, counted as client.noanim:<action>) */
 static byte Net_AnimOk(CGameModel *m, const cAction *a) {
 	if (CGameModel_HasAnim(m, Action_Anim(a))) {
@@ -625,7 +625,7 @@ void cActCtrl_NetExact(cActCtrl *self, const uint16_t *act, const float *target,
 	}
 }
 
-/* ---- ScrapC: the rollback of the client's own entity (stage 3.5, -mp2) ---- */
+/* ---- ScrapC: the rollback of the client's own entity (stage 3.5) ---- */
 
 byte (*g_ActOwnFilter)(cEntity *owner, const cActEvent *ev);
 

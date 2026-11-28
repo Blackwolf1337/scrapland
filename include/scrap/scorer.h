@@ -49,7 +49,7 @@ struct cScorerItem {
 	float focusPivotX, focusPivotY;
 	byte delMe;
 	byte visible;			/* 1 */
-	byte level;			/* ScrapC, a -mp2 client: an item of the server's world scorer, which the client's own
+	byte level;			/* ScrapC, a client: an item of the server's world scorer, which the client's own
 				 * clears (its HUD built again) keep */
 	byte pad_2b;
 	struct cScorerItem *next;	/* in the list of the scorer */
@@ -125,7 +125,7 @@ typedef struct cScorer {
 } cScorer;
 
 cScorer *Scorer_Get(int player);
-/* the scorer of view player whatever the context (Scorer_Get gives a player's HUD model on a -mp2 instance) */
+/* the scorer of view player whatever the context (Scorer_Get gives a player's HUD model on an instance) */
 cScorer *Scorer_GetWorld(int player);
 /* a scorer of no view (a HUD model of include/scrap/pres.h): made empty, freed */
 void Scorer_InitModel(cScorer *sc);
@@ -168,7 +168,7 @@ void Scorer_CancelSpeech(float time);
 /* the talk's time without a talk scorer that draws (a headless instance of the coop story): it runs down, its
  * callback (the end of a remote communication) runs at its end (not in the original) */
 void Scorer_TalkTick(float dt);
-/* not in the original, a -mp2 instance (stage 4.3): each player has a talk of its own (its RemainTalkTime and
+/* not in the original, an instance (stage 4.3): each player has a talk of its own (its RemainTalkTime and
  * FullTalkTime in its context, its speech callback); Scorer_TalkModels turns them on, Scorer_TalkTickPlayers runs the
  * world's talk and each player's in its context, Scorer_TalkReset empties player i's (its join and part) */
 extern byte g_TalkModels;

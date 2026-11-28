@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The definitions a -mp2 client's level start must make as the server's (stage 4.2 of the second multiplayer design):
+"""The definitions a client's level start must make as the server's (stage 4.2 of the second multiplayer design):
 the engine variables of tools/script/netclass/gvar.tsv that a client keeps itself (WORLD_SETTING, STATE, CLIENT_ONLY)
 and the module variables of the modules the client's DEF steps read (Init), read on a joined client and on its
 instance through the test channel (`get`, `dump`). A value the level's own start sets on the instance and the client

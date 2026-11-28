@@ -419,15 +419,7 @@ static byte Level_Run(int file, const char *section, nativeVal_t *vars) {
 	Native_SetStr(&mod, lf->module);
 	Script_DefVar(vars, "__module__", &mod);
 	Native_Free(&mod);
-	/* not in the original: a scene this section loads plays on the coop story's clients (include/scrap/coop.h) */
-	if (g_Instance) {
-		Coop_DataSection(lf->module, section);
-	}
-	byte ok = Script_RunFileTry(0, lf->name, section, lf->text, level_steps, vars);
-	if (g_Instance) {
-		Coop_DataSection(NULL, NULL);
-	}
-	return ok;
+	return Script_RunFileTry(0, lf->name, section, lf->text, level_steps, vars);
 }
 
 /* the value of the parameter name in the $names, by its text (NULL: none) */

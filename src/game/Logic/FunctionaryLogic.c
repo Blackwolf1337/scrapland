@@ -8,6 +8,7 @@
  */
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/gvar.h"
 #include "scrap/chartype.h"
 #include "scrap/objentity.h"
@@ -171,7 +172,7 @@ byte cFunctionaryLocalLogic_AcceptsArrow(cLocalLogic *elem) {
 		return 1;
 	}
 	/* not in the original: an instance has no user 0, the current member (or the one the resolver gives) (include/scrap/players.h) */
-	cEntity *usr = Players_Net() ? Players_Any() : ChType_Usr0();
+	cEntity *usr = Net_Side() == NET_INSTANCE ? Players_Any() : ChType_Usr0();
 	if (!usr) {
 		return 1;
 	}

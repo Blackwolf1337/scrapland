@@ -470,13 +470,10 @@ static byte Sc_AddText(const nativeVal_t *frame, const nativeVal_t *text, const 
 static byte Sc_AbortScene(void) {
 	modeVals_t t = { .n = 0 };
 	nativeVal_t *scene = Mode_V(&t);
-	/* not in the original: a -mp2 client asks its server (include/scrap/netscene.h); a coop client's Escape
+	/* not in the original: a client asks its server (include/scrap/netscene.h); a coop client's Escape
 	 * (include/scrap/coop.h) */
-	if (g_Mp2 && !g_Instance && NetScene_ClientSkip()) {
+	if (Net_Side() == NET_CLIENT && NetScene_ClientSkip()) {
 		return Mode_Done(&t, 1);
-	}
-	if (g_Play) {
-		Coop_ClientSceneAbort();
 	}
 	/* the global EndOfScene is looked up after SceneName (the script looked it up first) */
 	return Mode_Done(&t, Sc_G("SceneName", scene) && PORT_OWN(Scene, EndOfScene, NULL, "vsi", scene, "EndOfScene", 0L));
@@ -492,10 +489,8 @@ static byte Sc_Del(const nativeVal_t *name) {
 
 /* not in the original: the end of a scene for the coop story's clients (include/scrap/coop.h), after its callback */
 static byte Sc_Ended(byte ok) {
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Coop_SceneEnd();
-	} else if (g_Play) {
-		Coop_ClientSceneEnded();
 	}
 	return ok;
 }
@@ -503,7 +498,7 @@ static byte Sc_Ended(byte ok) {
 /* EndOfScene up to its callback: the scene and its actors go, the characters come back, the camera, the HUD and the
  * input of the player return; cb gets EndOfSceneCallback (the values in t, freed on a failure) */
 static byte Sc_EndPart(modeVals_t *t, const nativeVal_t *ename, nativeVal_t *cb) {
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Coop_SceneEnding();
 	}
 	nativeVal_t *none = Mode_V(t), *cam = Mode_V(t), *sname = Mode_V(t), *actors = Mode_V(t), *list = Mode_V(t);
@@ -536,7 +531,7 @@ static byte Sc_EndPart(modeVals_t *t, const nativeVal_t *ename, nativeVal_t *cb)
 	return ok;
 }
 
-/* EndOfScene(EntityName, EventName, Time): Sc_EndPart, then EndOfSceneCallback(usr) runs last. On a -mp2 instance
+/* EndOfScene(EntityName, EventName, Time): Sc_EndPart, then EndOfSceneCallback(usr) runs last. On an instance
  * the end goes to the scene's audience first, whose clients present it themselves (not sent again) */
 static byte Sc_EndOfScene(const nativeVal_t *ename) {
 	modeVals_t t = { .n = 0 };
@@ -620,10 +615,6 @@ static byte Sc_LoadSounds(const nativeVal_t *cls, const nativeVal_t *path) {
  * EndOfScene, the MapSnd sounds of the scene; a new list of actors */
 static byte Sc_Load(const nativeVal_t *cls) {
 	modeVals_t t = { .n = 0 };
-	/* not in the original: the coop story's clients load it as the instance did (include/scrap/coop.h) */
-	if (g_Instance && Native_Text(cls)) {
-		Coop_SceneLoad(Native_Text(cls));
-	}
 	nativeVal_t *ipath = Mode_V(&t), *path = Mode_V(&t), *sname = Mode_V(&t), *r = Mode_V(&t), *file = Mode_V(&t);
 	nativeVal_t *total = Mode_V(&t), *end = Mode_V(&t), *tenth = Mode_V(&t), *pack = Mode_V(&t), *scene = Mode_V(&t);
 	nativeVal_t *empty = Mode_V(&t);
@@ -744,10 +735,10 @@ static byte Sc_SetActor(const nativeVal_t *actr, const nativeVal_t *l) {
 
 /* not in the original: a scene that plays for the coop story's clients (include/scrap/coop.h) */
 static byte Sc_Started(const nativeVal_t *cls, byte ok) {
-	if (ok && g_Instance && Native_Text(cls)) {
+	if (ok && Net_Side() == NET_INSTANCE && Native_Text(cls)) {
 		Coop_ScenePlay(Native_Text(cls));
 	}
-	/* a -mp2 instance: the scene's record to its audience (include/scrap/netscene.h) */
+	/* an instance: the scene's record to its audience (include/scrap/netscene.h) */
 	if (ok && NetScene_Derives() && Native_Text(cls)) {
 		nativeVal_t name = { 0 };
 		if (Sc_G("SceneName", &name) && Native_Text(&name)) {
@@ -761,9 +752,9 @@ static byte Sc_Started(const nativeVal_t *cls, byte ok) {
 /* Play(SceneClass): loads the scene, creates its actors and the scene entity at the dummy DM_Scene_<name>, links
  * the camera, hides the characters (and outdoors the ships), the cinema HUD, no input, no doppler, no music */
 static byte Sc_PlayAll(const nativeVal_t *cls) {
-	/* not in the original: a coop client plays the scenes of its instance only (include/scrap/coop.h), a -mp2 client
+	/* not in the original: a coop client plays the scenes of its instance only (include/scrap/coop.h), a client
 	 * the scenes its server starts (include/scrap/netscene.h; its own level start must not make them) */
-	if (Coop_ClientNoScene() || (g_Mp2 && !g_Instance)) {
+	if (Net_Side() == NET_CLIENT) {
 		return 1;
 	}
 	modeVals_t t = { .n = 0 };
@@ -774,7 +765,7 @@ static byte Sc_PlayAll(const nativeVal_t *cls) {
 	nativeVal_t *args = Mode_V(&t);
 	Mode_V(&t);
 	const nativeVal_t *zero = Mode_I(&t, 0);
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Coop_SceneCamera();
 	}
 	if (!Mode_Import("MakeChar") || !Mode_Import("Init") || !Sc_NoBlur() || !Mode_GVarSetI("DrawNextFrame", 0) ||
@@ -844,7 +835,7 @@ static byte Sc_PlayAll(const nativeVal_t *cls) {
 	return Mode_Done(&t, Sc_Started(cls, n >= 0));
 }
 
-/* Play on a -mp2 instance: the clients of the scene's audience present it themselves (not sent again) */
+/* Play on an instance: the clients of the scene's audience present it themselves (not sent again) */
 static byte Sc_Play(const nativeVal_t *cls) {
 	byte drv = Sc_Derive(NetScene_Derives());
 	return Sc_Underive(drv, Sc_PlayAll(cls));
@@ -858,7 +849,7 @@ static byte Sc_HideOf(const nativeVal_t *o) {
 /* module.var.Invulnerable = i (a handle of another module, Scrap.UsrEntity(0) for module NULL) */
 static byte Sc_Invulnerable(const char *module, const char *var, long i) {
 	nativeVal_t e = { 0 };
-	/* not in the original: a -mp2 instance may have none (a player without an own ship, IdentifyMerc's scene) */
+	/* not in the original: an instance may have none (a player without an own ship, IdentifyMerc's scene) */
 	byte ok = (module ? LvN_ModGet(module, var, &e) : Mode_UsrHandle(&e)) &&
 		(((Coop_On() || NetScene_Derives()) && !Native_True(&e)) || LvN_SetI(&e, "Invulnerable", i));
 	Native_Free(&e);
@@ -966,7 +957,7 @@ static byte Sc_EndOutDoorScene(void) {
 		PORT_CALL(Menu, DrawScorer, NULL, "iv", 0L, prev));
 }
 
-/* the presentation half of Play on a -mp2 client (include/scrap/netscene.h): the scene's entities are the server's,
+/* the presentation half of Play on a client (include/scrap/netscene.h): the scene's entities are the server's,
  * the camera the caller links */
 byte Scene_ClientBegin(void) {
 	modeVals_t t = { .n = 0 };
@@ -985,7 +976,7 @@ byte Scene_ClientBegin(void) {
 		Mode_GVarSetI("DisableSkipSlot", 1));
 }
 
-/* the presentation half of EndOfScene on a -mp2 client: the camera, the HUD and the input of the own entity are the
+/* the presentation half of EndOfScene on a client: the camera, the HUD and the input of the own entity are the
  * caller's (Play.c) */
 byte Scene_ClientEnd(void) {
 	modeVals_t t = { .n = 0 };
@@ -996,7 +987,7 @@ byte Scene_ClientEnd(void) {
 		Mode_GVarSetI("PauseInactivityTime", 0) && Mode_GVarSetI("CameraScene", 0));
 }
 
-/* the scene's own presentation events and what they schedule: on a -mp2 instance whose scene plays the clients of its
+/* the scene's own presentation events and what they schedule: on an instance whose scene plays the clients of its
  * audience play them from their replica of the scene entity (not sent) */
 static byte Sc_PlayStreamD(const nativeVal_t *event) {
 	byte drv = Sc_Derive(NetScene_On());

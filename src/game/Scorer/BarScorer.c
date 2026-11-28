@@ -163,7 +163,7 @@ void cBarScorer_Tick(cScorerItem *base) {
 	if (base->vftable != CBARSCORER_VFTABLE || base->delMe) {
 		return;
 	}
-	/* not in the original: a -mp2 instance ticks the world's scorer and the HUD model of each player (include/scrap/
+	/* not in the original: an instance ticks the world's scorer and the HUD model of each player (include/scrap/
 	 * pres.h), all with the same bar: the auto update of its engine variable runs once a frame */
 	if (g_PresHud) {
 		static float s_tickAt = -1.0f;

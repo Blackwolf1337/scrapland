@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "scrap/collisiongrid.h"
+#include "scrap/game.h"
 #include "scrap/initsteps.h"
 #include "scrap/scrap.h"
 #include "scrap/script.h"
@@ -29,9 +30,9 @@ static byte InMap_Start(void) {
 	GVar_SetNum("SoundDistAttenuation", 12.5);
 	/* a watcher (include/scrap/replicate.h): the instance has the player, the NPCs and the police; the client makes
 	 * the machines single player shows and the instance has as well (the conversors, the desktops, the news panels;
-	 * their uses are the instance's). A -mp2 client's split start runs only the client's steps
+	 * their uses are the instance's). A client's split start runs only the client's steps
 	 * (include/scrap/initsteps.h) */
-	if (g_Watch && !InitSteps_Client()) {
+	if (Net_Side() == NET_CLIENT && !InitSteps_Client()) {
 		GVar_SetNum("CameraCloudDistance", 0);
 		GVar_SetNum("AtmosphereLimit", 1000000000);
 		GVar_SetNum("TopLimit", 1000200000);

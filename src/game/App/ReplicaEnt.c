@@ -1,5 +1,5 @@
 /*
- * The replication v2 on the client (stage 3.2, -mp2), see include/scrap/repent.h: the create messages and journals of
+ * The replication v2 on the client (stage 3.2), see include/scrap/repent.h: the create messages and journals of
  * the slots, the replicas made by the server's name and class, the class block on them, what the client made itself
  * deleted and counted. The snapshots, the clock and the placing stay the watcher's (Watch.c). Not in the original.
  */
@@ -40,6 +40,7 @@
 #define RC_NAME 128					/* an entity name with its end (cEntity_ctor takes less than 0x7c) */
 #define RC_CLASS 16
 #define RC_LINKS 64					/* LinkModel values waiting for the entity they name */
+#define RC_MISSILE_LIFE 1e9f		/* s: a missile replica ends when the instance's missile does, not by itself */
 #define RC_CLASS_WAIT_NS 5000000000ull	/* how long a replica waits for an action class the client lacks (a scene's,
 									 * whose tables load when its record comes, include/scrap/netscene.h) */
 
@@ -319,7 +320,7 @@ static void ReplicaEnt_Apply(cEntity *e, const NetRepJVal *v) {
 	}
 	char file[0x200];
 	if (v->type == NETREP_JI && !strcmp(name, "AnmP0") && Entity_IsType(e, TYEN_CAR) &&
-		cVehicleEntity_PilotAnimFile(Veh(e), v->u.i, file, sizeof(file)) && !Watch_ModelExists(file)) {
+		cVehicleEntity_PilotAnimFile(Veh(e), v->u.i, file, sizeof(file)) && !ReplicaEnt_ModelExists(file)) {
 		/* an animation of a pilot this replica shows another model for (the missing pilot's stand-in model): the
 		 * file is not there, its load would end the client */
 		NetAudit_Name(NA_CREATE, "client.skip:", file);
@@ -522,6 +523,160 @@ static byte ReplicaEnt_ClassMissing(const char *look) {
 	return p && p[1] && g_pActClassList && !cActClassList_Get(g_pActClassList, p + 1);
 }
 
+/* the model file or its compiled .sm3 (the loader takes either) */
+byte ReplicaEnt_ModelExists(const char *path) {
+	char alt[260];
+	size_t n = strlen(path);
+
+	if (File_Exists(path)) {
+		return 1;
+	}
+	if (n < 4 || n >= sizeof(alt) || path[n - 4] != '.') {
+		return 0;
+	}
+	memcpy(alt, path, n + 1);
+	memcpy(alt + n - 3, "sm3", 3);
+	return File_Exists(alt);
+}
+
+/* a missile replica of M|model|weapon|effect|level: a Swarm's or an Inferno's as the network copy of the game makes it
+ * (its bees, trails and engine sound; its hit effects), another one with its model and embedded effect; the bees of
+ * life, fired by the entity of the slot view[0] - 1 */
+static cEntity *ReplicaEnt_Missile(const char *name, char *const *part, int n, const NetRepState *st) {
+	vec3_t pos = { NetRep_UPos(st->pos[0]), NetRep_UPos(st->pos[1]), NetRep_UPos(st->pos[2]) };
+	vec3_t dir = { NetRep_UAng(st->ang[0]), NetRep_UAng(st->ang[1]), NetRep_UAng(st->ang[2]) };
+	int weap = n > 2 ? crt_atoi(part[2]) : 0, fx = n > 3 ? crt_atoi(part[3]) : 0, level = n > 4 ? crt_atoi(part[4]) : 0;
+	cEntity *parent = Watch_SlotEntity((int)st->view[0] - 1);
+	cEntity *e;
+
+	if (weap == MISSILE_WEAP_SWARM || weap == MISSILE_WEAP_INFERNO) {
+		e = weap == MISSILE_WEAP_SWARM ? Swarm_NetCreate(name, pos, dir) : Inferno_NetCreate(name, pos, dir);
+		if (!e) {
+			return NULL;
+		}
+		Obj(e)->replica = 1;
+		cMissileEntity_SetParent(Missile(e), parent ? parent->name : "");
+		if (weap == MISSILE_WEAP_SWARM) {
+			Swarm_NetSetUp(name);
+		} else {
+			Inferno_NetSetUp(name);
+		}
+		Missile(e)->level = level;
+		cMissileEntity_SetSwarm(Missile(e), st->life);
+	} else {
+		if (part[1][0] && !ReplicaEnt_ModelExists(part[1])) {
+			return NULL;
+		}
+		e = cWorld_CreateEntity(g_pWorld, name, pos.x, pos.y, pos.z, TYEN_MISSILE);
+		if (!e) {
+			return NULL;
+		}
+		Obj(e)->replica = 1;
+		Obj_SetAng(e, &dir);
+		if (part[1][0]) {
+			Entity_SetModel(e, part[1], 1.0f, 1.0f, 1.0f, 0);
+		}
+		if (fx > MISSILE_FX_NONE && fx < MISSILE_FXS) {
+			Entity_SetEmbeddedFX(e, g_MissileFXNames[fx]);
+		}
+		cMissileEntity_SetParent(Missile(e), parent ? parent->name : "");
+	}
+	cMissileEntity_SetLifeTime(Missile(e), RC_MISSILE_LIFE);
+	return e;
+}
+
+/* S|model|pilot|motor 0..3|class|weapon slots|T for the rail traffic, C|class, M|model|weapon|effect|level or
+ * I|model (RepEnt.c, RepEnt_LookOf) */
+cEntity *ReplicaEnt_BuildLook(const char *name, int kind, const char *look, const NetRepState *st, byte proxy) {
+	char buf[NETREP_LOOK_MAX + 1];
+	char *part[10];
+	int n = 0;
+
+	Str_Copy(buf, look, sizeof(buf));
+	for (char *p = buf; n < 10;) {
+		part[n++] = p;
+		p = strchr(p, '|');
+		if (!p) {
+			break;
+		}
+		*p++ = 0;
+	}
+	if (World_FindEntity(name)) {
+		return NULL;
+	}
+	float x = NetRep_UPos(st->pos[0]), y = NetRep_UPos(st->pos[1]), z = NetRep_UPos(st->pos[2]);
+	if (kind == NETREP_CHAR && n >= 2 && part[1][0]) {
+		cEntity *e = cWorld_CreateEntity(g_pWorld, name, x, y, z, TYEN_WALKCHAR);
+		if (e) {
+			Obj(e)->replica = proxy;
+			/* a class the level does not load (a player's of the freeroam factions) */
+			Faction_EnsureClass(part[1]);
+			WithLife_SetActCtrl(e, part[1]);
+			Con_Printf("watch: character %s (%s) at %.0f %.0f %.0f\n", name, part[1], (double)x, (double)y, (double)z);
+		}
+		return e;
+	}
+	if (kind == NETREP_MISSILE && n >= 2) {
+		return ReplicaEnt_Missile(name, part, n, st);
+	}
+	/* an item the instance made after the level's start (I|model): seen, not taken here */
+	if (kind == NETREP_ITEM && n >= 2) {
+		if (part[1][0] && !ReplicaEnt_ModelExists(part[1])) {
+			return NULL;
+		}
+		cEntity *e = cWorld_CreateEntity(g_pWorld, name, x, y, z, "item");
+		if (e) {
+			Obj(e)->replica = proxy;
+			if (part[1][0]) {
+				Entity_SetModel(e, part[1], 1.0f, 1.0f, 1.0f, 0);
+			}
+		}
+		return e;
+	}
+	if (kind != NETREP_SHIP || n < 8) {
+		return NULL;
+	}
+	/* a model this game does not have would stop it in the loader */
+	if (part[1][0] && !ReplicaEnt_ModelExists(part[1])) {
+		Con_Printf("watch: no model %s for %s\n", part[1], name);
+		return NULL;
+	}
+	cEntity *e = cWorld_CreateEntity(g_pWorld, name, x, y, z, TYEN_CAR);
+	if (!e) {
+		return NULL;
+	}
+	Obj(e)->replica = proxy;
+	/* the rail traffic's embedded effect, chosen when the model comes (the client's copy has no AI state) */
+	if (n > 9 && part[9][0] == 'T') {
+		Veh(e)->traffic.active = 1;
+	}
+	if (part[1][0]) {
+		Entity_SetModel(e, part[1], 1.0f, 1.0f, 1.0f, 0);
+	}
+	if (part[7][0]) {
+		WithLife_SetActCtrl(e, part[7]);
+	}
+	for (int i = 0; i < 4; i++) {
+		char var[8];
+		Str_PrintfQuiet(var, sizeof(var), "MEng%d", i);
+		if (part[3 + i][0]) {
+			Entity_VarS(e, var, &part[3 + i], 1);
+		}
+	}
+	if (part[2][0]) {
+		Entity_VarS(e, "MPil0", &part[2], 1);
+	}
+	/* the weapons mounted where the instance has them (the effects of the shots start at them) */
+	if (n > 8 && part[8][0]) {
+		Entity_VarS(e, "WeapList", &part[8], 1);
+	}
+	int one = 1;
+	Entity_VarI(e, "isInit", &one, 1);
+	/* the sounds of its motors, weapons and crashes come with the journal of the replica (a ship without weapons, an
+	 * asteroid, has fewer) */
+	return e;
+}
+
 /* a replica of an object, a thing with life or a plain entity: O|model|action class */
 static cEntity *ReplicaEnt_BuildOther(RcSlot *s, int kind, const char *look, const NetRepState *st) {
 	char buf[NETREP_LOOK_MAX + 1];
@@ -537,7 +692,7 @@ static cEntity *ReplicaEnt_BuildOther(RcSlot *s, int kind, const char *look, con
 			act = p + 1;
 		}
 	}
-	if (model[0] && !Watch_ModelExists(model)) {
+	if (model[0] && !ReplicaEnt_ModelExists(model)) {
 		return NULL;
 	}
 	cEntity *e = cWorld_CreateEntity(g_pWorld, s->name, NetRep_UPos(st->pos[0]), NetRep_UPos(st->pos[1]),
@@ -643,7 +798,7 @@ void ReplicaEnt_Frame(void) {
 				rc.waits++;
 				continue;
 			}
-			e = kind <= NETREP_ITEM ? Watch_Build(s->name, kind, ReplicaEnt_Look(kind, look, lk, sizeof(lk)), st, 1) :
+			e = kind <= NETREP_ITEM ? ReplicaEnt_BuildLook(s->name, kind, ReplicaEnt_Look(kind, look, lk, sizeof(lk)), st, 1) :
 				ReplicaEnt_BuildOther(s, kind, look, st);
 			if (e) {
 				e->netSlot = (uint16_t)(slot + 1);

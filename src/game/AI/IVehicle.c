@@ -1520,7 +1520,7 @@ static byte AIV_Viewer(cAIVehicle *self, AivViewer *v, byte repos) {
 	if (!view || !view->posed) {
 		return 0;
 	}
-	/* -mp2: the instance's viewer of a new place (another leader than the one UpdateGraph checked) out of the graph's
+	/* the instance's viewer of a new place (another leader than the one UpdateGraph checked) out of the graph's
 	 * grid failed the grid's check (a player's camera over the level's top, ProtectMayorTransport) */
 	if (repos && Viewers_Server() && !NodesWorld_InGrid(g_NodesWorld, &view->pos)) {
 		return 0;
@@ -1529,7 +1529,7 @@ static byte AIV_Viewer(cAIVehicle *self, AivViewer *v, byte repos) {
 	v->dir = view->dir;
 	v->fov = view->fov;
 	v->slow = AIV_Slow(view, g_VelReposBackAI);
-	/* not in the original: a viewer outside the box of the traffic's grid (a -mp2 player's camera pose: the camera
+	/* not in the original: a viewer outside the box of the traffic's grid (a player's camera pose: the camera
 	 * travelling of DistractHumphrey's start) is taken at the box's edge, the grid's node search checks a point inside
 	 * it (single player's camera stays inside: unchanged) */
 	const CNodesTraffic *t = repos ? AIV_Outdoor() : NULL;

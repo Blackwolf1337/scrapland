@@ -461,7 +461,7 @@ static byte cMissileEntity_HitRun(cMissileEntity *self, int n, float unused) {
 	return 1;
 }
 
-/* the bees' deaths and the explosion: a -mp2 instance's clients make their effects themselves (include/scrap/pres.h) */
+/* the bees' deaths and the explosion: an instance's clients make their effects themselves (include/scrap/pres.h) */
 byte cMissileEntity_Hit(cMissileEntity *self, int n, float unused) {
 	Pres_Derive();
 	byte r = cMissileEntity_HitRun(self, n, unused);
@@ -1422,7 +1422,7 @@ static void cMissileEntity_ExplodeRun(cMissileEntity *self, const vec3_t *at) {
 	self->swarmCount = 0;
 }
 
-/* the explosion's effects: a -mp2 instance's clients make them themselves (include/scrap/pres.h) */
+/* the explosion's effects: an instance's clients make them themselves (include/scrap/pres.h) */
 static void cMissileEntity_Explode(cMissileEntity *self, const vec3_t *at) {
 	Pres_Derive();
 	cMissileEntity_ExplodeRun(self, at);

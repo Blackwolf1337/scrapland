@@ -145,11 +145,9 @@ static void FX_MessengerAttackRun(cEntity *v, cEntity *target, const vec3_t *hit
 	SoundSys_PlayAt(g_pSound, s, &from, vol);
 }
 
-/* the lightning sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the lightning sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_MessengerAttack(cEntity *v, cEntity *target, const vec3_t *hit) {
-	if (g_Mp2) {
-		Pres_FxEnt(PRES_FX_MSGATTACK, v->name, target ? target->name : "", 0.0f, 0, hit);
-	}
+	Pres_FxEnt(PRES_FX_MSGATTACK, v->name, target ? target->name : "", 0.0f, 0, hit);
 	g_PresIn++;
 	FX_MessengerAttackRun(v, target, hit);
 	g_PresIn--;
@@ -158,14 +156,12 @@ void FX_MessengerAttack(cEntity *v, cEntity *target, const vec3_t *hit) {
 /* the OnTake of the data pack a messenger dropped: params the data pack, the one that touches it. A messenger that
  * is not flashed takes it back on its node DC_DataPack (crab close in front, else the drop end) and the
  * MessengerTakenCallback hears its name */
-/* the effect and sound of messenger m taking the data pack dp; a -mp2 instance sends it to the players near
+/* the effect and sound of messenger m taking the data pack dp; an instance sends it to the players near
  * (include/scrap/pres.h), the sinks inside it not again */
 void FX_MessengerTake(cEntity *m, cEntity *dp) {
 	vec3_t t4;
 
-	if (g_Mp2) {
-		Pres_FxEnt(PRES_FX_TAKE, m->name, dp->name, 0.0f, 0, NULL);
-	}
+	Pres_FxEnt(PRES_FX_TAKE, m->name, dp->name, 0.0f, 0, NULL);
 	g_PresIn++;
 	cDebrisSys *sys = cWorld_GetDebrisSys(g_pWorld, g_FXMessengerTakeDataPackFile);
 	cDebris *d = cDebrisSys_NewElement(sys);

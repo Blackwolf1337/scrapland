@@ -10,7 +10,8 @@
 #                                         a merge of the generated files)
 #   tools/script/netclass.py --check      exit 1 when the generated files are not what the tool writes, a row has a tag
 #                                         its table does not have, a name is twice in a table, or an engine API
-#                                         function (a row of the function table of an engine module) has no tag;
+#                                         function (a row of the function table of an engine module) has no tag, or
+#                                         a row names a C function that no source has any more;
 #                                         prints the untagged rows of every table (the names the scan finds in the
 #                                         code and data that a table does not have count as untagged)
 #   tools/script/netclass.py --scan       appends the names the scan finds that a table does not have to its .tsv
@@ -411,6 +412,26 @@ def scans(api_rows):
 		('initstep', scan_initstep())])
 
 
+def gone_functions(data):
+	"""the rows of the tables that name a C function (playerread rows without a dot, initstep calls without a dot) which
+	no source of src/game has any more (a function deleted with the first multiplayer path)"""
+	idents = set()
+	for path in glob.glob(os.path.join(GAME, '**', '*.c'), recursive=True):
+		if os.path.basename(path) != 'NetClassTable.c':
+			idents.update(re.findall(r'[A-Za-z_][A-Za-z0-9_]*', open(path, errors='replace').read()))
+	errors = []
+	for t in ('playerread', 'initstep'):
+		for name in data[t]:
+			fn = name.split(':', 1)[1] if t == 'initstep' and ':' in name else name
+			if '.' in fn or '*' in fn or '#' in fn or not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', fn):
+				continue
+			# the script functions a macro makes (Speech.c: pre##_##name##_E) are found by their name part
+			base = fn[fn.index('_') + 1:-2] if fn.endswith('_E') and '_' in fn[:-2] else fn
+			if fn not in idents and base not in idents:
+				errors.append('%s: %s names a function no source has (delete the row)' % (t, name))
+	return errors
+
+
 def main():
 	ap = argparse.ArgumentParser(description='the network classification tables (include/scrap/netclass.h)')
 	ap.add_argument('--check', action='store_true')
@@ -422,6 +443,7 @@ def main():
 	for t in TABLES:
 		heads[t], data[t], e = read_tsv(t)
 		errors += e
+	errors += gone_functions(data)
 	# the build step needs only the API scan; the others are for the report
 	found = scans(data['api']) if not (a.check and a.quiet) else {'api': scan_api()}
 	for name in found['api']:

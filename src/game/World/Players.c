@@ -33,6 +33,7 @@
 #include "scrap/vehicleentity.h"
 #include "scrap/walkcharentity.h"
 #include "scrap/world.h"
+#include "game/App/NetInt.h"
 
 /* the module of the player's own ship variable (Parking.PlayerShip, an overlay per player: include/scrap/modvars.h) */
 #define PLAYERS_VAR_MODULE "Parking"
@@ -47,6 +48,15 @@ static void Players_OwnedForget(int i);
 
 #define g_Bound ((int)(g_Cur - g_Pl))
 #define g_NetPlayer(i) (g_Pl[i].ent)
+
+netSide_t Net_Side(void) {
+	return g_Instance ? NET_INSTANCE : g_Watch ? NET_CLIENT : NET_SOLO;
+}
+
+void Net_SetSide(byte instance, byte watch) {
+	g_Instance = instance;
+	g_Watch = !instance && watch;
+}
 
 byte Players_Net(void) {
 	return g_Instance;
@@ -427,9 +437,9 @@ static struct {
 } g_Owned[PLAYERS_OWNED];
 static int g_NumOwned;
 
-/* the activities are single player's flows of a free world (Rep_SpFlows) on -mp2 */
+/* the activities are single player's flows of a free world (Rep_SpFlows) */
 static byte Players_Owns(void) {
-	return g_Mp2 && Rep_SpFlows() && g_Cur != &g_Pl[PLAYERS_NONE];
+	return Rep_SpFlows() && g_Cur != &g_Pl[PLAYERS_NONE];
 }
 
 /* entry k still names its entity */
@@ -894,8 +904,8 @@ void Players_UpdateAlarms(float dt) {
 }
 
 void Players_SetTimeSpeed(float speed) {
-	/* a -mp2 client: the world's clock is the instance's, a menu of its own does not stop it (include/scrap/uichan.h) */
-	if (g_Mp2 && g_Watch) {
+	/* a client: the world's clock is the instance's, a menu of its own does not stop it (include/scrap/uichan.h) */
+	if (g_Watch) {
 		return;
 	}
 	if (!Players_Net()) {

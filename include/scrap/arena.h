@@ -206,8 +206,6 @@ struct cEntity *Arena_MakeShip(int i, const char *name);
 void Arena_Died(int i, struct cEntity *e);
 /* player i, without a ship for ticks, gets one now */
 byte Arena_SpawnDue(int i, uint64_t ticks);
-/* a client's request on the reliable channel; 1 when it was one */
-byte Arena_Message(struct Net2Host *host, int conn, const uint8_t *data, int size);
 /* each tick after the frame: the bots, the flag, the limits, the round, the state to the clients */
 void Arena_Tick(struct Net2Host *host, uint64_t tick);
 /* a test line of the instance: "arena status", "arena score <member> <n>", "arena end", "arena kill <member>
@@ -215,7 +213,7 @@ void Arena_Tick(struct Net2Host *host, uint64_t tick);
  * the bag's zone, or dist units east of it looking at it); 1 when it was one */
 byte Arena_Command(const char *line);
 
-/* a request of player i's client through the UI channel (-mp2, include/scrap/uichan.h: UI_C_ARENA and the bytes of
+/* a request of player i's client through the UI channel (include/scrap/uichan.h: UI_C_ARENA and the bytes of
  * an ARENA_MSG_REQ message) */
 void Arena_UiRequest(int i, const uint8_t *data, int size);
 

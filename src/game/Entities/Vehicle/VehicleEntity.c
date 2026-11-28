@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "scrap/aivehicle.h"
+#include "scrap/game.h"
 #include "scrap/gvar.h"
 #include "scrap/ai.h"
 #include "scrap/autoaim.h"
@@ -282,8 +283,8 @@ static void cVehicleEntity_Touch(cEntity *elem, cEntity *e, const vec3_t *point,
 	self->hitTime = Timer_GetTime(&self->wl.obj.timer);
 	CHECK(Entity_IsType(e, TYEN_VEHICLE));
 	cVehicleEntity *o = Veh(e);
-	/* not in the original: a -mp2 player's client takes the result of a collision with another ship (play.h) */
-	if (g_Mp2 && g_Instance) {
+	/* not in the original: a player's client takes the result of a collision with another ship (play.h) */
+	if (Net_Side() == NET_INSTANCE) {
 		Rep_OwnTouched(elem);
 		Rep_OwnTouched(e);
 	}
@@ -387,7 +388,7 @@ byte cVehicleEntity_GetLaunchTaunts(cVehicleEntity *self) {
 	return self->launchTaunts;
 }
 
-/* the boost sound and the speed history restarted (the sound and the camera's shake not in a replay of a -mp2
+/* the boost sound and the speed history restarted (the sound and the camera's shake not in a replay of a
  * client: they played at its prediction) */
 static void cVehicleEntity_StartBoost(cVehicleEntity *self) {
 	Vehicle_StartSnd(Veh_Ent(self), 4);
@@ -782,7 +783,7 @@ void cVehicleEntity_ReadControls(cEntity *base, float dt) {
 /* not in the original: a rail traffic ship on an instance with several viewers runs no presentation (Obj_SetLean); the
  * solo instance and single player run all of it */
 static byte cVehicleEntity_Lean(cVehicleEntity *self) {
-	if (!g_Instance || self->wl.obj.cam || Viewers_Count() < 2) {
+	if (Net_Side() != NET_INSTANCE || self->wl.obj.cam || Viewers_Count() < 2) {
 		return 0;
 	}
 	cAIVehicle *ai = Entity_GetAI(Veh_Ent(self));
@@ -989,7 +990,7 @@ static void cVehicleEntity_SetUsrControl(cVehicleEntity *self, int slot) {
 		sc->minDiff = 0.05f;
 		if ((uint32_t)old <= 3 && cWorld_GetUsrEntity(g_pWorld, old) == Veh_Ent(self)) {
 			g_pWorld->owners[old] = NULL;
-		} else if (Players_Net() && old >= PLAYERS_NET_SLOT && Players_Get(old - PLAYERS_NET_SLOT) == Veh_Ent(self)) {
+		} else if (Net_Side() == NET_INSTANCE && old >= PLAYERS_NET_SLOT && Players_Get(old - PLAYERS_NET_SLOT) == Veh_Ent(self)) {
 			Players_SetOwner(old, NULL);
 		}
 	} else {

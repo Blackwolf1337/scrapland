@@ -246,7 +246,7 @@ void cActCtrl_NetDrive(cActCtrl *self, const uint16_t *act, const float *rate, c
 /* the layers of a replica at exactly the times of the network (a scene's entities, include/scrap/netscene.h): the
  * model set to each target time and standing there, the events up to it fired (the passing ones) */
 void cActCtrl_NetExact(cActCtrl *self, const uint16_t *act, const float *target, int layers, actEventFilter_t fire);
-/* ScrapC (stage 3.5, -mp2): the state of a controller a rollback of the client's own entity goes back to: the
+/* ScrapC (stage 3.5): the state of a controller a rollback of the client's own entity goes back to: the
  * layers, the default loop, the root motion and the model's channels (the time of an action is its channel's). The
  * head turn and the blends between two animations are presentation and are not kept. */
 typedef struct cActCtrlState {
@@ -272,7 +272,7 @@ float cActCtrl_LayerFrame(cActCtrl *self, int k);
  * the server, every layer of an action takes it (the ends and events of the layers then come on the same step) */
 void cActCtrl_NetSet(cActCtrl *self, const uint16_t *act, const float *t, const float *frame, int layers,
 	uint16_t defLoop, float tol);
-/* the client's own entity (-mp2): which events of its layers fire (play.h: Play_OwnEvent) */
+/* the client's own entity: which events of its layers fire (play.h: Play_OwnEvent) */
 extern byte (*g_ActOwnFilter)(cEntity *owner, const cActEvent *ev);
 /* layer i (> 0) stopped */
 void cActCtrl_StopChan(cActCtrl *self, int i);

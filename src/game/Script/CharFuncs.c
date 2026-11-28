@@ -18,6 +18,7 @@
 
 #include "scrap/actions.h"
 #include "scrap/console.h"
+#include "scrap/game.h"
 #include "scrap/input.h"
 #include "scrap/nativeobj.h"
 #include "scrap/netaudit.h"
@@ -232,7 +233,7 @@ static void Functionary_Exit(const char *name) {
 static byte Functionary_Press(const char *name) {
 	Mode_ModPutI("Functionary", "PressOk", 0);
 	/* not in a network game: the world's time is everyone's (the freeroam factions slow an area instead) */
-	if (Players_Net() || g_Play) {
+	if (Net_Side() == NET_INSTANCE || g_Play) {
 		return 1;
 	}
 	if (Script_EntNum(name, "UsrControl", -1) == 0 && Script_EntNum(name, "ActionPriority", -1) == 0 &&

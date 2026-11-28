@@ -5,13 +5,13 @@
  * follow. The scores, teams, flag and phase live in ar.st (the state the clients get); what only the instance needs
  * (the entities, the ship texts, the times) in ar.sv.
  *
- * -mp2 (include/scrap/repent.h): the state and the events go to each player as records of the presentation interface
+ * The state and the events go to each player as records of the presentation interface
  * (include/scrap/pres.h, PRES_O_ARENA), in order with the player's other records; the texts, labels, sounds and fades
  * of the events, the place labels and the count down of a team change run here in the player's context, so their
  * sinks send them to that player alone; the flag, the mail bag and the postman zones are items of the instance that
  * the clients get as replicas, each player's way point an engine variable of its context; the requests come through
  * the UI channel (include/scrap/uichan.h, UI_C_ARENA). The client draws the scores and the mission scorer from the
- * state. The old path keeps its own messages and the client's texts and local items.
+ * state.
  */
 #include <math.h>
 #include <stdio.h>
@@ -22,6 +22,7 @@
 #include "scrap/arena.h"
 #include "scrap/console.h"
 #include "scrap/crt.h"
+#include "scrap/game.h"
 #include "scrap/global.h"
 #include "scrap/instance.h"
 #include "scrap/logic.h"
@@ -62,9 +63,9 @@ typedef struct ArSv {
 	byte fire;						/* asked for a ship */
 	byte leaving;					/* travels to the next level */
 	int spawns;
-	int pos, score, winner;			/* the place labels' last place, score and lead (-mp2, Ffa.OnPositionChange) */
-	double lastCount;				/* the count down of a team change, its last text (-mp2) */
-	char way[ARENA_ZONE + 16];		/* the way point of the player's context (-mp2) */
+	int pos, score, winner;			/* the place labels' last place, score and lead (Ffa.OnPositionChange) */
+	double lastCount;				/* the count down of a team change, its last text */
+	char way[ARENA_ZONE + 16];		/* the way point of the player's context */
 	char ship[ARENA_SHIP_CFG];		/* the ten lines of its garage ship */
 } ArSv;
 
@@ -92,7 +93,7 @@ static struct {
 	uint32_t rnd;
 	double nextBotCheck;
 	int nbots;
-	byte items;						/* the flag's or the bag's item and the zones made (-mp2) */
+	byte items;						/* the flag's or the bag's item and the zones made */
 	char link[AR_ENT + 24];			/* the LinkModel of the bag's item ("" none) */
 	struct {
 		char desc[ARENA_NAME + 1], ship[32], prof[32];
@@ -129,7 +130,7 @@ byte Arena_ParseParam(const char *param, const char *ext) {
 }
 
 byte Arena_On(void) {
-	return g_Instance && ar.mode >= 0;
+	return Net_Side() == NET_INSTANCE && ar.mode >= 0;
 }
 
 const char *Arena_Maps(void) {
@@ -186,26 +187,20 @@ static int Ar_MemberOf(cEntity *e) {
 	return -1;
 }
 
-/* a message of the mode to player i: -mp2 a record of the presentation interface, in order with the texts and sounds
- * of its context, else on the instance connection's reliable channel */
+/* a message of the mode to player i: a record of the presentation interface, in order with the texts and sounds of its
+ * context */
 static void Ar_Out(int i, const uint8_t *buf, int n) {
-	Net2Host *host = Instance_Host();
-	int conn = Rep_PlayerConn(i);
-	if (n <= 0 || conn < 0) {
+	if (n <= 0 || Rep_PlayerConn(i) < 0) {
 		return;
 	}
-	if (g_Mp2) {
-		Pres_Bytes(PRES_O_ARENA, (uint64_t)1 << i, buf, n);
-	} else if (host) {
-		Net2_Send(host, conn, REP_CH_RELIABLE, buf, n);
-	}
+	Pres_Bytes(PRES_O_ARENA, (uint64_t)1 << i, buf, n);
 }
 
 static const char *Ar_MemberName(int k) {
 	return k >= 0 && k < ARENA_MEMBERS && ar.st.m[k].used ? ar.st.m[k].name : "";
 }
 
-/* ---- the texts and sounds of the modes on player i's HUD (-mp2): in its context, the sinks send them to it alone
+/* ---- the texts and sounds of the modes on player i's HUD: in its context, the sinks send them to it alone
  * (the original's clients made them: Ffa and the n*.py modes) ---- */
 
 static void Ar_Text(int i, const char *text, double secs, byte label) {
@@ -311,9 +306,7 @@ static void Ar_Event(int ev, int a, int b, int num) {
 	for (int i = 0; i < ARENA_PLAYERS; i++) {
 		Ar_Out(i, buf, n);
 	}
-	if (g_Mp2) {
-		Ar_Tell(ev, a, b, num);
-	}
+	Ar_Tell(ev, a, b, num);
 	Con_Printf("arena: event %d %d %d %d\n", ev, a, b, num);
 }
 
@@ -510,7 +503,7 @@ static void Ar_Ready(void) {
 	ar.st.you = ARENA_NOBODY;
 	ar.st.round = 1;
 	Arena_NextLevel(ar.maps, Instance_Level(), ar.st.next, sizeof(ar.st.next));
-	if ((Ar_Flags() & (ARENA_F_FLAG | ARENA_F_POST)) && g_Mp2 && !Arena_Module(ar.mode)) {
+	if ((Ar_Flags() & (ARENA_F_FLAG | ARENA_F_POST)) && !Arena_Module(ar.mode)) {
 		Con_Errorf("arena: no module %s: no flag models\n", g_ArenaModes[ar.mode].module);
 	}
 	if (Ar_Flags() & ARENA_F_FLAG) {
@@ -809,24 +802,6 @@ static void Ar_Request(int i, int rq, const char *name, int team, const char *sh
 	}
 }
 
-byte Arena_Message(Net2Host *host, int conn, const uint8_t *data, int size) {
-	char name[ARENA_NAME + 1], ship[ARENA_SHIP_CFG];
-	int rq, team;
-	(void)host;
-	if (size < 1 || data[0] != ARENA_MSG_REQ) {
-		return 0;
-	}
-	int i = Rep_ConnPlayer(conn);
-	if (!Arena_On() || i < 0 || i >= ARENA_PLAYERS || !ar.st.m[i].used ||
-		!Arena_ReadRequest(data, size, &rq, name, sizeof(name), &team, ship, sizeof(ship))) {
-		return 1;
-	}
-	int was = Players_Enter(i);
-	Ar_Request(i, rq, name, team, ship);
-	Players_Leave(was);
-	return 1;
-}
-
 void Arena_UiRequest(int i, const uint8_t *data, int size) {
 	static const char *const rqs[4] = { "join", "respawn", "spect", "team" };
 	char name[ARENA_NAME + 1], ship[ARENA_SHIP_CFG];
@@ -989,9 +964,7 @@ static byte Ar_TooEarly(int k) {
 		uint8_t buf[16];
 		ar.sv[k].lastWait = ar.now;
 		Ar_Out(k, buf, Arena_WriteEvent(buf, sizeof(buf), ARENA_EV_WAIT, k, -1, 0));
-		if (g_Mp2) {
-			Ar_Text(k, Script_Lang("Net_Label_Waiting_Challenge"), 1.0, 1);
-		}
+		Ar_Text(k, Script_Lang("Net_Label_Waiting_Challenge"), 1.0, 1);
 	}
 	return 1;
 }
@@ -1064,7 +1037,7 @@ static void Ar_Postman(void) {
 	}
 }
 
-/* Ffa.OnPositionChange (-mp2, the modes without teams): the labels of a player whose lead or place changed */
+/* Ffa.OnPositionChange (the modes without teams): the labels of a player whose lead or place changed */
 static void Ar_Places(void) {
 	char text[ARENA_TEXT], place[16];
 	if (Ar_Flags() & ARENA_F_TEAM) {
@@ -1110,12 +1083,10 @@ static void Ar_SendState(byte now) {
 			Ar_Out(i, buf, Arena_WriteState(buf, sizeof(buf), &ar.st, i));
 		}
 	}
-	if (g_Mp2) {
-		Ar_Places();
-	}
+	Ar_Places();
 }
 
-/* ---- -mp2: the flag, the bag and the zones as items of the instance, the way points, the count down ---- */
+/* ---- the flag, the bag and the zones as items of the instance, the way points, the count down ---- */
 
 static cEntity *Ar_Item(const char *name, const vec3_t *p) {
 	cEntity *e = World_FindEntity(name);
@@ -1260,11 +1231,9 @@ void Arena_Tick(Net2Host *host, uint64_t tick) {
 		Ar_Ready();
 	}
 	Ar_Members();
-	if (g_Mp2) {
-		Ar_Items();
-		Ar_Ways();
-		Ar_CountDown();
-	}
+	Ar_Items();
+	Ar_Ways();
+	Ar_CountDown();
 	if (ar.st.phase == ARENA_PH_END) {
 		int left = (int)ceil(ar.endAt - ar.now);
 		if (left != ar.st.endLeft) {

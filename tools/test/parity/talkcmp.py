@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares the talk traces (SCRAP_TALK_TRACE=1, include/scrap/netaudit.h) of a single player game and of a -mp2 client
+"""Compares the talk traces (SCRAP_TALK_TRACE=1, include/scrap/netaudit.h) of a single player game and of a client
 and its instance, per character and use as talkbot.py marked them (stage 4.3 gate).
 
   talkcmp.py <sp log> <client log> <instance log> <player> [--json out.json]

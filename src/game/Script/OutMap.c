@@ -380,16 +380,16 @@ static byte Om_InitOutMap(void) {
 	}
 	/* an instance of the PvP modes (include/scrap/arena.h) has the players and bots of the mode, as the original's
 	 * server had, and its watchers nothing more */
-	if (Arena_On() || (g_Watch && Watch_ArenaWorld())) {
+	if (Arena_On() || (Net_Side() == NET_CLIENT && Watch_ArenaWorld())) {
 		return Mode_Done(&t, 1);
 	}
 	/* a watcher (include/scrap/replicate.h): the instance has the players, the traffic with the rail traffic around
 	 * every player (include/scrap/viewers.h) and the police; the client makes what the instance has as well: the
 	 * accelerators, the phone cabs, the parking boxes and areas and the links (their uses are the instance's) */
-	if (g_Watch && !InitSteps_Client()) {
+	if (Net_Side() == NET_CLIENT && !InitSteps_Client()) {
 		return Mode_Done(&t, OM_START(Accelerator, Init) && OM_START(PhoneCab, Init) && OM_START(Parking, Init));
 	}
-	/* a -mp2 client's split start (include/scrap/initsteps.h): the steps of InitOutMap are the server's, the rail
+	/* a client's split start (include/scrap/initsteps.h): the steps of InitOutMap are the server's, the rail
 	 * traffic too (include/scrap/viewers.h) */
 	if (InitSteps_Client()) {
 		return Mode_Done(&t, 1);

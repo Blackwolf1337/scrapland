@@ -107,9 +107,9 @@ int cWeaponManager_NextWeap(cWeaponManager *self, uint32_t w);
 int cWeaponManager_PrevWeap(cWeaponManager *self, uint32_t w);
 float cWeaponManager_SetAmmo(cWeaponManager *self, int ammo, float v);
 void cWeaponManager_LockEntity(cWeaponManager *self, const char *name);
-/* a -mp2 client: the lock of a ship replica (the class block) changed to on: HookPlugFunc as the server ran it */
+/* a client: the lock of a ship replica (the class block) changed to on: HookPlugFunc as the server ran it */
 void cWeaponManager_NetPlug(cWeaponManager *self, struct cEntity *owner, byte on);
-/* not in the original: a -mp2 replica's firing loop is the server's (the sound item snd, -1 none) */
+/* not in the original: a replica's firing loop is the server's (the sound item snd, -1 none) */
 void cWeaponManager_NetWeapSnd(cWeaponManager *self, int snd);
 void cWeaponManager_LockPoint(cWeaponManager *self, const vec3_t *p);
 void cWeaponManager_SetTeslaFiring(cWeaponManager *self, byte v);
@@ -143,7 +143,7 @@ void cWeaponManager_dtor(cWeaponManager *self);
 void cWeaponManager_ClearAmmo(cWeaponManager *self);
 void cWeaponManager_ClearWeaps(cWeaponManager *self);
 
-/* ScrapC: a -mp2 client runs its own entity's ticks again for a correction (include/scrap/play.h) */
+/* ScrapC: a client runs its own entity's ticks again for a correction (include/scrap/play.h) */
 extern byte g_PlayReplaying;
 /* the start sound of the weapon sound i of the vehicle (inlined in the original; not again in such a replay) */
 static inline void Vehicle_StartSnd(cEntity *e, int i) {

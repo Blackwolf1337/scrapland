@@ -6,6 +6,7 @@
  */
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/gvar.h"
 #include "scrap/arrowindicator.h"
 #include "scrap/chartype.h"
@@ -176,7 +177,7 @@ void cMessengers_Think(void *obj) {
 	cEntity *carrier = pack ? Obj(pack)->mod.link.target : NULL;
 	/* not in the original: an instance has no user 0: the player that carries the pack, else the bound one
 	 * (include/scrap/players.h) */
-	if (Players_Net()) {
+	if (Net_Side() == NET_INSTANCE) {
 		user = carrier && Players_Is(carrier) ? carrier : Players_Any();
 		if (user && !Msg_IsMessenger(user)) {
 			user = NULL;

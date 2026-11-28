@@ -8,6 +8,7 @@
 #include "scrap/actions.h"
 #include "scrap/console.h"
 #include "scrap/cstring.h"
+#include "scrap/game.h"
 #include "scrap/netaudit.h"
 #include "scrap/pres.h"
 #include "scrap/repent.h"
@@ -136,8 +137,8 @@ byte Event_IsPresent(const cActEvent *ev) {
 
 void cActEvent_Fire(cActEvent *self, const char *entity) {
 	cActEvent_Audit(self);
-	/* a -mp2 instance: the replicas play the presentation events of their layers themselves (include/scrap/pres.h) */
-	byte derived = g_Mp2 && g_Instance && Event_IsPresent(self);
+	/* an instance: the replicas play the presentation events of their layers themselves (include/scrap/pres.h) */
+	byte derived = Net_Side() == NET_INSTANCE && Event_IsPresent(self);
 	if (derived) {
 		Pres_Derive();
 	}

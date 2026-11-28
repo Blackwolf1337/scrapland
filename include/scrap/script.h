@@ -127,7 +127,7 @@ void Script_ModuleExtras(const char *name, const struct nativeVal_s *module, con
 byte Script_LevelName(char *out, int size);
 /* the data section of a level module of this level run without arguments (a scene's load on a coop client): 1 ok */
 byte Script_LevelSection(const char *module, const char *section);
-/* not in the original: a -mp2 client's run of the data section <section>(LevelPath) of a level module of this level
+/* not in the original: a client's run of the data section <section>(LevelPath) of a level module of this level
  * with the definitions only (Script_DefClient); 1 also when the level has no such section or its C table puts a
  * function over it */
 byte Script_LevelClientSection(const char *module, const char *section, const struct nativeVal_s *path);/* the C function name of the level table of module in this level into *out (Script_FunctionOf): 1, 0 with *out None
@@ -429,7 +429,7 @@ extern const portFn_t g_MercenaryLMethods[];
  * (src/game/Script/Bureaucracy.c) */
 extern const portFn_t g_InMapMethods[];
 extern const portFn_t g_BureaucracyMethods[];
-/* the classes of the desks of the functionaries, as Bureaucracy.Init makes them, without the desks (a -mp2 client's
+/* the classes of the desks of the functionaries, as Bureaucracy.Init makes them, without the desks (a client's
  * level start, include/scrap/initsteps.h): 0 with the error set */
 byte Bureaucracy_InitClasses(void);
 /* the chat of a network game (src/game/Script/Chat.c) and the credits text (src/game/Script/CreditsText.c) */
@@ -446,7 +446,7 @@ extern const portFn_t g_InPoliceMethods[];
 extern const portFn_t g_PhoneCabMethods[];
 extern const portFn_t g_DTritusDesktopMethods[];
 /* the classes of Dtritus' and the journalists' desktops of the level, as DTritusDesktop.Init makes them, without the
- * desktops (a -mp2 client's level start, include/scrap/initsteps.h): 0 with the error set */
+ * desktops (a client's level start, include/scrap/initsteps.h): 0 with the error set */
 byte DTritusDesktop_InitClasses(void);
 extern const portFn_t g_MetroMethods[];
 extern const portFn_t g_ChallengeMethods[];
@@ -461,7 +461,7 @@ extern const portFn_t g_AlarmMethods[];
 extern const portFn_t g_NewsPanelMethods[];
 extern const portFn_t g_DoorsMethods[];
 /* the classes of the doors at the DM_Door_ dummies, as Doors.Init makes them, without the doors (the definitions of a
- * -mp2 client's level start, include/scrap/initsteps.h): 0 with the error set */
+ * client's level start, include/scrap/initsteps.h): 0 with the error set */
 byte Doors_InitClasses(void);
 extern const portFn_t g_ElevatorMethods[];
 extern const portFn_t g_TeleportMethods[];
@@ -472,7 +472,7 @@ extern const portFn_t g_MissionsFuncsMethods[];
  * (src/game/Script/CharConversor.c), the races and combats of the challenges (src/game/Script/RaceMaker.c) */
 extern const portFn_t g_SceneMethods[];
 extern const portFn_t g_CharConversorMethods[];
-/* the pick of a -mp2 client's conversor interface (include/scrap/uichan.h) applied on the instance in the current
+/* the pick of a client's conversor interface (include/scrap/uichan.h) applied on the instance in the current
  * player's context: a class of the player's Conversor.AvailableChars becomes its character as ConvertExecute makes
  * it, then the world's part of ExitCharConversor; cls "" (Escape) that part only. 0 when cls is not available (nothing
  * changed), 1 else (an error of the scripts printed) */
@@ -482,11 +482,11 @@ byte CharConversor_Pick(const char *cls);
  * uichan.h checks a ship editor's transaction with it); *cost 0 for an empty hangar. 0 when there is no editor in the
  * level or the text names a model the editor does not make */
 byte HangarTab_TextCost(const char *text, int *cost);
-/* not in the original: the world's part of ShipEdit.ExitEditShipMenu for the editor of a -mp2 instance's player that
+/* not in the original: the world's part of ShipEdit.ExitEditShipMenu for the editor of an instance's player that
  * ran on its client (include/scrap/uichan.h), in the player's context: the editor's way point, the player's ship on the
  * platform (Junkyard_PlatformShip), EndShipEditCallBack(0, ""); 0 with the error of the scripts */
 byte ShipEdit_ClientEnded(void);
-/* a -mp2 client's editor: ShipEdit.editPlatform and editShipPosDummy from the platform's replica (the platform's class
+/* a client's editor: ShipEdit.editPlatform and editShipPosDummy from the platform's replica (the platform's class
  * initializer of the level's start is the server's) */
 byte ShipEdit_ClientPlatform(struct cEntity *elv);
 extern const portFn_t g_RaceMakerMethods[];
@@ -507,7 +507,7 @@ extern const portFn_t g_ParkingMethods[];
  * own ship (Parking.PlayerShip) and Sputnik at the parking nearest to its character, as Parking.BrowseItemPos gives
  * single player's at the level's start; 0 with the error set */
 byte Parking_PlayerJoin(void);
-/* a -mp2 client's prediction of a parking: the own ship (slow enough) on the parking box starts the move of
+/* a client's prediction of a parking: the own ship (slow enough) on the parking box starts the move of
  * Parking.OnPark (still, down onto the ground under the box in 2.5 s) as the server's script does in the same slot */
 byte Parking_PredictPark(struct cEntity *box, struct cEntity *ship);
 /* the camera path of that parking (Parking.OnPark's: beside the ship, beside the box, the own camera again) into path,

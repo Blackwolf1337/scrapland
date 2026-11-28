@@ -166,7 +166,7 @@ void cObjEntity_dtor(cEntity *self) {
 	if (o->cam) {
 		cCamEntity_SetTarget(o->cam, NULL);
 	}
-	if (g_Instance && g_Mp2 && g_pWorld) {
+	if (Net_Side() == NET_INSTANCE && g_pWorld) {
 		Obj_DropCams(self);
 	}
 	operator_delete(o->slot);

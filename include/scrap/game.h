@@ -215,13 +215,24 @@ typedef struct exe_wndclass {
 #define APPF_SERVER 2
 #define APPF_DEDICATED 4
 
-/* the headless instance of a level (-instance:<level>, see include/scrap/instance.h) */
-extern byte g_Instance;
+/* what this game is in the multiplayer: the one question game and script code ask the net layer (src/net2,
+ * src/netrep, src/coord, the net and replication files of src/game/App, World/Players.c and World/Viewers.c keep the
+ * state, src/game/App/NetInt.h) */
+typedef enum {
+	NET_SOLO,						/* single player (and the original's network game) */
+	NET_INSTANCE,					/* the headless instance of a level (-instance:<level>, include/scrap/instance.h):
+									   the simulation */
+	NET_CLIENT						/* a player's or a watcher's game of an instance (include/scrap/replicate.h):
+									   replicas, the level's DEF steps, the own entity predicted */
+} netSide_t;
+netSide_t Net_Side(void);
+/* the command line said what this game is (WinApp.c, before the app's init) */
+void Net_SetSide(byte instance, byte watch);
 /* a player game without window, render device, sound and input (-play with -headless, include/scrap/play.h): the
  * load tests' bots */
 extern byte g_HeadlessPlay;
 /* nothing drawn, no render device, sound or input: the dedicated server, the headless instance and player */
-#define App_Headless() ((g_pApp->flags & APPF_DEDICATED) || g_Instance || g_HeadlessPlay)
+#define App_Headless() ((g_pApp->flags & APPF_DEDICATED) || Net_Side() == NET_INSTANCE || g_HeadlessPlay)
 
 struct CApp {
 	const CAppVtbl *vftable;

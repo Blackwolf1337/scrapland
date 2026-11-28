@@ -436,9 +436,9 @@ static void ChType_NurseBackHitControl(cAbstractFile *params) {
 	WChar(v)->disableControl = 0;
 }
 
-/* the hammer effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the hammer effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_NurseHammer(cEntity *v) {
-	if (g_Mp2 && v) {
+	if (v) {
 		Pres_FxEnt(PRES_FX_HAMMER, v->name, "", 0.0f, 0, NULL);
 	}
 	g_PresIn++;

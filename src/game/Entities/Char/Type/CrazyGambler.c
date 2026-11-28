@@ -20,7 +20,7 @@ static void ChType_FXCrazyGamblerSetHeadModel(cAbstractFile *params) {
 	VFile_Read(params, &unused, 4);
 	cEntity *e = World_FindEntity("MeetGamblerCrazyGambler");
 	cEntity *h = World_FindEntity(head);
-	/* a -mp2 client plays the event on a replica: one it does not have is counted, not the end (pres.h) */
+	/* a client plays the event on a replica: one it does not have is counted, not the end (pres.h) */
 	if ((!e || !Entity_IsType(e, TYEN_WITH_LIFE) || !WChar_FX(e)) &&
 		Pres_ClientMissing("CrazyGambler", "MeetGamblerCrazyGambler")) {
 		return;

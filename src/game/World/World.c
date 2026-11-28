@@ -3,6 +3,7 @@
  */
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/replicate.h"
 #include "scrap/repent.h"
 #include "scrap/ai.h"
@@ -614,7 +615,7 @@ cEntity *cWorld_CreateEntity(cWorld *world, const char *className, float x, floa
 	cEntity *e;
 
 	(void)world;
-	if (g_Mp2 && g_Watch) {
+	if (Net_Side() == NET_CLIENT) {
 		ReplicaEnt_Created(className, type);
 	}
 	if (!crt_stricmp(type, "Entity")) {
@@ -1021,7 +1022,7 @@ int cWorld_SetCam(cWorld *world, int i, const char *name) {
 		/* the client's camera is its own (Play.c); a camera path of the scripts (boarding, parking) is a scene of a
 		 * player, stage 4.5's: counted apart; no camera (a camera entity of view 0 deleted: the coop stand-in's at the
 		 * first member's join) shows nothing to any player */
-		if (g_Mp2 && !InitSteps_Entering() && *name && !world_camOwn) {
+		if (!InitSteps_Entering() && *name && !world_camOwn) {
 			/* the path (and a fixed camera) goes to the player as a scene (include/scrap/netscene.h) */
 			byte path = NetScene_CamSet(cam);
 			/* the player's own follow camera back after a path (a race's start) is the client's own camera */
@@ -1127,7 +1128,7 @@ void cWorld_Update(cWorld *self, float dt) {
 			 * which resolves "the player" around it (include/scrap/players.h) */
 			int prev = PLAYERS_NONE;
 			cEntity *run = NULL;
-			if (g_Instance) {
+			if (Net_Side() == NET_INSTANCE) {
 				int i = Sputniks_CoopUser(e);
 				prev = i >= 0 ? Players_Enter(i) : Players_EnterEntity(e);
 				run = Players_Run(e);
@@ -1137,12 +1138,12 @@ void cWorld_Update(cWorld *self, float dt) {
 			} else {
 				Entity_UpdateOff(e);
 			}
-			if (g_Instance) {
+			if (Net_Side() == NET_INSTANCE) {
 				Players_Run(run);
 				Players_Leave(prev);
 			}
 		}
-		/* the effects' elements are presentation: a -mp2 client has the same (include/scrap/pres.h) */
+		/* the effects' elements are presentation: a client has the same (include/scrap/pres.h) */
 		Pres_Derive();
 		for (cDebrisSys *d = self->debrisList; d; d = d->next) {
 			cDebrisSys_Update(d, cTimer_GetDelta(timer));

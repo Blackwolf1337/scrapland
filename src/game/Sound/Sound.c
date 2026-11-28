@@ -75,9 +75,7 @@ void cSoundDesc_SetPos(cSoundDesc *desc, const vec3_t *pos) {
 	CHECK(g_pSound);
 	vel.x = vel.y = vel.z = 0.0f;
 	SoundSys_Compute3D(g_pSound, desc, pos, &vel, 0);
-	if (g_Mp2) {
-		Pres_SoundPos(desc, pos);
-	}
+	Pres_SoundPos(desc, pos);
 }
 
 /* cSound */
@@ -445,9 +443,7 @@ int CSoundSys_OpenVoice(CSoundSys *self, const char *name, int voice, int arg) {
 	(void)self;
 	NetAudit_Site(NA_VOICE, "voice.open");
 	NetAudit_Talk("voiceopen", "%d %s", voice, name);
-	if (g_Mp2) {
-		Pres_VoiceOpen(name, voice, arg);
-	}
+	Pres_VoiceOpen(name, voice, arg);
 	int r = Pres_VoxOpen(name, voice);
 	return r >= 0 ? r : Voice_Open(name, voice, arg);
 }
@@ -456,9 +452,7 @@ int CSoundSys_PlayVoice(CSoundSys *self, int voice) {
 	(void)self;
 	NetAudit_Site(NA_VOICE, "voice.play");
 	NetAudit_Talk("voiceplay", "%d", voice);
-	if (g_Mp2) {
-		Pres_VoicePlay(voice);
-	}
+	Pres_VoicePlay(voice);
 	int r = Pres_VoxPlay(voice);
 	return r >= 0 ? r : Voice_Play(voice);
 }
@@ -467,9 +461,7 @@ int CSoundSys_StopVoice(CSoundSys *self, int voice) {
 	(void)self;
 	NetAudit_Site(NA_VOICE, "voice.stop");
 	NetAudit_Talk("voicestop", "%d", voice);
-	if (g_Mp2) {
-		Pres_VoiceStop(voice);
-	}
+	Pres_VoiceStop(voice);
 	int r = Pres_VoxStop(voice);
 	return r >= 0 ? r : Voice_Stop(voice);
 }

@@ -33,6 +33,7 @@
 #include "scrap/uichan.h"
 #include "scrap/viewers.h"
 #include "scrap/world.h"
+#include "game/App/NetInt.h"
 
 #define INST_NS 1000000000ull
 #define INST_PERIOD (INST_NS / INSTANCE_TICK_HZ)
@@ -194,7 +195,6 @@ static void Instance_Open(uint64_t now) {
 	}
 	if (g_InputTape == INPUTTAPE_SOLO) {
 		/* the solo instance: no network, one player on the input tape */
-		Rep_Open();
 		Rep_SoloJoin();
 		Con_Printf("instance %s: level %s, solo, %d ticks a second\n", inst.id, Instance_Level(), INSTANCE_TICK_HZ);
 		return;
@@ -216,7 +216,6 @@ static void Instance_Open(uint64_t now) {
 	}
 	Instance_TestLink(inst.host, "instance");
 	Instance_SetInfo();
-	Rep_Open();
 	Con_Printf("instance %s: level %s, Net2 server on %s port %d, %d players, %d ticks a second\n", inst.id,
 		Instance_Level(), inst.bind[0] ? inst.bind : "any address", inst.port, inst.maxPlayers, INSTANCE_TICK_HZ);
 }
@@ -282,10 +281,7 @@ static void Instance_NetIn(uint64_t ms) {
 			break;
 		case NET2_EV_MESSAGE:
 			if (ev.channel == REP_CH_RELIABLE && (Travel_Message(inst.host, ev.conn, ev.data, ev.size) ||
-				Faction_Message(inst.host, ev.conn, ev.data, ev.size) ||
 				Coop_Message(inst.host, ev.conn, ev.data, ev.size) ||
-				Arena_Message(inst.host, ev.conn, ev.data, ev.size) ||
-				Sputniks_Message(inst.host, ev.conn, ev.data, ev.size) ||
 				Ui_Message(inst.host, ev.conn, ev.data, ev.size) ||
 				NetScene_Message(inst.host, ev.conn, ev.data, ev.size))) {
 				break;

@@ -24,6 +24,7 @@
  */
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/logic.h"
 #include "scrap/players.h"
 #include "scrap/replicate.h"
@@ -169,7 +170,7 @@ static byte Traffic_RailDeath(const nativeVal_t *killer) {
 	nativeVal_t *u = Mode_V(&t), *name = Mode_V(&t);
 	int hit;
 	/* the headless instance: a player of the network killed it (include/scrap/players.h) */
-	if (Players_Net()) {
+	if (Net_Side() == NET_INSTANCE) {
 		const char *k = Native_Text(killer);
 		hit = k && Players_Is(World_FindEntity(k));
 	} else {

@@ -2618,7 +2618,7 @@ static byte Native_GVarValue(const char *name, byte def, nativeVal_t *out) {
 	return 0;
 }
 
-/* ---- the STATE engine variables the scripts set in a player's context on a -mp2 sandbox or freeroam instance (not
+/* ---- the STATE engine variables the scripts set in a player's context on a sandbox or freeroam instance (not
  * in the original, stage 6c): its HUD state, sent to its client alone (Pres_GVar); the scripts of that context read
  * back their own value (a race's CurrentWaypointName while another player races too) ---- */
 
@@ -2634,7 +2634,7 @@ static int gv_nover;
 /* the current player whose values these are, -1 */
 static int Native_GVarOwner(const char *name) {
 	int i = Players_Current();
-	return g_Mp2 && Rep_SpFlows() && i >= 0 && i < PLAYERS_MAX && NetClass_Find(NCT_GVAR, name) == NC_STATE ? i : -1;
+	return Rep_SpFlows() && i >= 0 && i < PLAYERS_MAX && NetClass_Find(NCT_GVAR, name) == NC_STATE ? i : -1;
 }
 
 static int Native_GVarOverFind(int i, const char *name) {
@@ -2714,9 +2714,9 @@ int Native_GVarStore(const char *name, const nativeVal_t *v) {
 	double d;
 	int r = v->type == NV_STR && strlen(Native_Text(v)) == (size_t)v->n ? GVar_SetStr(name, Native_Text(v)) :
 		Native_ArgDouble(v, &d) ? GVar_SetNum(name, d) : -2;
-	/* not in the original: the presentation state a -mp2 instance's players keep (include/scrap/pres.h), the value of
+	/* not in the original: the presentation state an instance's players keep (include/scrap/pres.h), the value of
 	 * the player whose scripts set it */
-	if (r >= 0 && g_Mp2) {
+	if (r >= 0) {
 		Pres_GVar(name);
 		int i = Native_GVarOwner(name);
 		if (i >= 0) {
@@ -2780,9 +2780,7 @@ int Native_ScorerStore(int id, const char *item, const char *var, const nativeVa
 		}
 		return any;
 	}
-	if (g_Mp2) {
-		Pres_HudSet(sc, item, var, s, d);
-	}
+	Pres_HudSet(sc, item, var, s, d);
 	*r = s ? ScorerItem_Var(it, var, 1, &s, NULL, NULL) : ScorerItem_Var(it, var, 1, NULL, &d, &i);
 	return 1;
 }

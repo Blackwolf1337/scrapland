@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The census by class of the multiplayer rewrite (plan mp2, stages 4.1 and 4.2) on every world level: per level a
-headless -mp2 instance (sandbox, or the PvP mode of --mode, include/scrap/arena.h) and one joined headless -mp2
+headless instance (sandbox, or the PvP mode of --mode, include/scrap/arena.h) and one joined headless
 client (SCRAP_PLAYBOT, idle by default), then
 
   - mirror.py: the declared state of every entity on the server and the client (differences in all three pairs),
@@ -89,7 +89,7 @@ def run_level(a, w, level):
     env.pop('WAYLAND_DISPLAY', None)
     ilog, clog = os.path.join(out, level + '.i.log'), os.path.join(out, level + '.c.log')
     inst = subprocess.Popen(['timeout', '-k', '3', '1200', './ScrapC', '-instance:' + level, '-port:%d' % port,
-                             '-bind:127.0.0.1', '-id:' + level, '-mode:' + a.mode, '-mp2'], cwd=os.path.join(gi, 'Bin'),
+                             '-bind:127.0.0.1', '-id:' + level, '-mode:' + a.mode], cwd=os.path.join(gi, 'Bin'),
                             env=dict(env, XDG_DATA_HOME=os.path.join(gi, 'xdg-data'), SCRAP_GAME_DIR=gi),
                             stdin=subprocess.PIPE, stdout=open(ilog, 'w'), stderr=subprocess.STDOUT)
     cli = None
@@ -100,7 +100,7 @@ def run_level(a, w, level):
         if 'Net2 server on' not in open(ilog, errors='replace').read():
             raise RuntimeError('the instance has no server on port %d (taken?)' % port)
         cli = subprocess.Popen(['timeout', '-k', '3', '1100', './ScrapC', '-play:127.0.0.1', '-port:%d' % port,
-                                '-imap:Levels/' + level, '-headless', '-name:bot', '-mp2'], cwd=os.path.join(gc, 'Bin'),
+                                '-imap:Levels/' + level, '-headless', '-name:bot'], cwd=os.path.join(gc, 'Bin'),
                                env=dict(env, XDG_DATA_HOME=os.path.join(gc, 'xdg-data'), SCRAP_GAME_DIR=gc,
                                         SCRAP_PLAYBOT=a.bot),
                                stdin=subprocess.DEVNULL, stdout=open(clog, 'w'), stderr=subprocess.STDOUT)

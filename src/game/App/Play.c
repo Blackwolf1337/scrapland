@@ -69,7 +69,7 @@
 #define PLAY_HINT_SECS 8.0				/* s a hint stays on the message line */
 
 /* what the prediction collides with at the predicted tick (SCRAP_PLAYAHEAD=0: nothing; the players, the default,
- * and -mp2 the ships of no player near it (the fights); =players: only the players; =all: the characters near it too,
+ * and the ships of no player near it (the fights); =players: only the players; =all: the characters near it too,
  * which made the error of characters in a crowd larger: p95 5.6 to 9.0 with 32 bots) */
 enum { PLAY_AHEAD_NONE, PLAY_AHEAD_PLAYERS, PLAY_AHEAD_ALL };
 
@@ -134,14 +134,14 @@ static struct {
 	double botNear;						/* s the bot aimed at its target from close by (the weapon turns) */
 	double botStart;					/* local time the own entity of now came */
 	uint32_t hintFor;					/* the own entity (made) whose hint showed */
-	uint32_t flowMade;					/* -mp2: a boarding started for the eye with own entity made, 0 none */
+	uint32_t flowMade;					/* a boarding started for the eye with own entity made, 0 none */
 	double flowAt;						/* local time it started */
 	byte flowPark;						/* the flow is a parking (Play_ParkFlow), handed over by the server's path */
 	uint16_t lastButtons;				/* of the input of the tick before */
 	uint16_t testPress;					/* buttons of the test verb press, held testTicks ticks */
 	int testTicks;
 	byte hints[2];						/* hints shown on foot, in a ship */
-	/* -mp2 (stage 3.5): the rollback state of each tick as the server sends it, its moves outside the step */
+	/* (stage 3.5) the rollback state of each tick as the server sends it, its moves outside the step */
 	NetRepOwn own[NETREP_PRED];
 	uint8_t moved;
 	byte haveMoved;						/* 0 for a new own entity: its first state hands it over (smoothed, no correction) */
@@ -151,7 +151,7 @@ static struct {
 	uint32_t touches;					/* states taken after a collision with another ship (NETPL_OF_TOUCHED) */
 	uint32_t settles;					/* states taken within the tolerances (not the same, no correction) */
 	uint32_t effects;					/* states taken with a cloud or EMI of the server's shots */
-	cEntity *wreck;						/* -mp2: the own entity that died (inactive), Play_Wreck */
+	cEntity *wreck;						/* the own entity that died (inactive), Play_Wreck */
 	char wreckName[128];				/* its instance's name */
 	uint64_t wreckNs;
 	uint32_t corrBy[NETPL_D_BITS];		/* corrections by NETPL_D_ bit */
@@ -159,7 +159,7 @@ static struct {
 
 byte Play_Mute(const char *what, const char *site) {
 	char key[96];
-	if (!g_PlayReplaying || !g_Mp2) {
+	if (!g_PlayReplaying) {
 		return 0;
 	}
 	Str_PrintfQuiet(key, sizeof(key), "%s:%s", what, site ? site : "?");
@@ -196,7 +196,7 @@ cEntity *Play_Entity(void) {
 }
 
 byte Play_IsOwn(const cEntity *e) {
-	return g_Mp2 && e && e == play.e;
+	return e && e == play.e;
 }
 
 void Play_ShotPush(cEntity *e, const vec3_t *vel) {
@@ -357,11 +357,7 @@ void Play_OwnRemove(void) {
 }
 
 void Play_OwnGone(void) {
-	if (g_Mp2) {
-		Play_KeepWreck();
-	} else {
-		Play_OwnRemove();
-	}
+	Play_KeepWreck();
 }
 
 void Play_SetOwn(int player, int slot, int kind, uint32_t tick, const float *phys, int nphys) {
@@ -392,20 +388,14 @@ void Play_SetOwn(int player, int slot, int kind, uint32_t tick, const float *phy
 			(double)play.deathAt.z);
 	}
 	if (play.e && play.slot >= 0 && World_FindEntity(play.e->name) == play.e) {
-		if (g_Mp2) {
-			/* -mp2: the slot's replica is made again as the server's (its name, its journal with the variables the
-			 * prediction left out: a wreck of the own ship showed the predicted entity's stale angles and move) */
-			if (slot < 0 && kind == NETREP_DEAD) {
-				Play_KeepWreck();
-			} else {
-				Play_OwnRemove();
-			}
-			ReplicaEnt_Want(play.slot);
+		/* the slot's replica is made again as the server's (its name, its journal with the variables the prediction
+		 * left out: a wreck of the own ship showed the predicted entity's stale angles and move) */
+		if (slot < 0 && kind == NETREP_DEAD) {
+			Play_KeepWreck();
 		} else {
-			play.e->pos = play.truePos;
-			Watch_Adopt(play.slot, play.e, play.kind);
-			play.e = NULL;
+			Play_OwnRemove();
 		}
+		ReplicaEnt_Want(play.slot);
 	}
 	if (slot < 0 && play.cam && Arena_ClientOn()) {
 		/* the PvP modes take the ship without a death (the round's end, a spectator, a team change): the camera that
@@ -473,7 +463,7 @@ void Play_OwnCreate(int kind, const char *look, uint32_t tick, const NetRepState
 
 	Play_OwnRemove();
 	Str_PrintfQuiet(name, sizeof(name), PLAY_NAME, ++play.made);
-	play.e = Watch_Build(name, kind, look, st, 0);
+	play.e = ReplicaEnt_BuildLook(name, kind, look, st, 0);
 	if (!play.e) {
 		return;
 	}
@@ -515,7 +505,7 @@ void Play_OwnCreate(int kind, const char *look, uint32_t tick, const NetRepState
 	}
 }
 
-/* -mp2 (stage 3.5): the events of the own entity's layers on the client. Its presentation plays at the prediction
+/* (stage 3.5) the events of the own entity's layers on the client. Its presentation plays at the prediction
  * and never in a replay; the events that change only its layers run in both; the rest (script calls, the logic of
  * the classes, the voices) is the server's, its results come replicated. Other entities fire all. */
 static byte Play_LayerEvent(const cActEvent *ev) {
@@ -559,9 +549,7 @@ void Play_Start(void) {
 		NetRepFollow_Init(&play.clock, PLAY_CLOCK_JUMP);
 	}
 	play.started = 1;
-	if (g_Mp2) {
-		g_ActOwnFilter = Play_OwnEvent;
-	}
+	g_ActOwnFilter = Play_OwnEvent;
 	if (path && *path && !play.log) {
 		play.log = fopen(path, "w");
 		if (play.log) {
@@ -576,7 +564,7 @@ void Play_Start(void) {
 	play.ahead = !ahead || !*ahead ? PLAY_AHEAD_PLAYERS : *ahead == '0' ? PLAY_AHEAD_NONE : *ahead == 'a' ?
 		PLAY_AHEAD_ALL : PLAY_AHEAD_PLAYERS;
 	play.aheadAlso = (play.ahead == PLAY_AHEAD_ALL ? WATCH_AT_CHARS : 0) |
-		(g_Mp2 && (!ahead || !*ahead || *ahead == 'a' || *ahead == 's') ? WATCH_AT_SHIPS : 0);
+		(!ahead || !*ahead || *ahead == 'a' || *ahead == 's' ? WATCH_AT_SHIPS : 0);
 	const char *cycle = getenv("SCRAP_PLAYBOT_WEAPONS");
 	play.botCycle = cycle && *cycle && *cycle != '0';
 	const char *cm = getenv("SCRAP_PLAYBOT_CM");
@@ -613,9 +601,7 @@ static void Play_Record(uint32_t tick) {
 	p.ang[2] = a->z;
 	NetRepPredHist_Put(&play.hist, &p, &play.input);
 	NetPl_Save(e, &play.motion[tick % NETREP_PRED]);
-	if (g_Mp2) {
-		NetPl_OwnOf(e, tick, 0, &play.own[tick % NETREP_PRED]);
-	}
+	NetPl_OwnOf(e, tick, 0, &play.own[tick % NETREP_PRED]);
 }
 
 /* the entity drawn from where it was to the true position plus the offset over the next tick */
@@ -694,7 +680,7 @@ static cEntity *Play_FlowShip(void) {
 	return v;
 }
 
-/* -mp2: the boarding's visible part at once (plan's Own character: a flow of the scripts starts on the client for the
+/* the boarding's visible part at once (plan's Own character: a flow of the scripts starts on the client for the
  * eye, the server hands over at a named tick): the camera path of Parking.UseShip from beside the ship to the camera
  * behind it, as the server's script makes it for single player, on the path entity of the server's camera paths
  * (NetScene_ClientOwnPath): the server's path of the boarding (PRES_O_CAMPATH), when it comes a round trip later, goes
@@ -744,7 +730,7 @@ static void Play_FlowStart(cEntity *ship, double now) {
 }
 
 void Play_ParkFlow(cEntity *ship, cEntity *box) {
-	if (!g_Mp2 || ship != play.e || play.flowMade || !play.cam) {
+	if (ship != play.e || play.flowMade || !play.cam) {
 		return;
 	}
 	cEntity *path = NetScene_ClientOwnPath();
@@ -781,15 +767,13 @@ static void Play_Step(uint32_t tick, byte none) {
 	play.input.tick = tick;
 	play.input.slot = (uint16_t)play.slot;
 	/* the use pressed with the arrow on a parked ship: the boarding's camera at once */
-	if (g_Mp2 && !play.flowMade && (play.input.buttons & NETREP_IN_ACT3) && !(play.lastButtons & NETREP_IN_ACT3)) {
+	if (!play.flowMade && (play.input.buttons & NETREP_IN_ACT3) && !(play.lastButtons & NETREP_IN_ACT3)) {
 		cEntity *ship = Play_FlowShip();
 		if (ship) {
 			Play_FlowStart(ship, play.clockNow);
 		}
 	}
-	if (g_Mp2) {
-		PlayFlow_Press(play.e, play.input.buttons & (uint16_t)~play.lastButtons, play.clockNow);
-	}
+	PlayFlow_Press(play.e, play.input.buttons & (uint16_t)~play.lastButtons, play.clockNow);
 	play.lastButtons = play.input.buttons;
 	Play_StepPart(tick, 0);
 }
@@ -1108,7 +1092,7 @@ static void Play_KeepWeapons(cEntity *e, PlayWeapKeep *k, byte restore) {
 }
 
 /* back to the state of tick with the server's (st: the snapshot's record of the first replication, own: the
- * rollback state of -mp2), then the inputs after it run again: actions and slots, the presentation off
+ * rollback state), then the inputs after it run again: actions and slots, the presentation off
  * (g_PlayReplaying), no weapon fires. A jump (the server moved the entity itself) is not smoothed. The size of the
  * correction of the present position */
 static float Play_Rollback(uint32_t tick, const NetRepState *st, const NetRepOwn *own, byte jump, uint32_t *replayed) {
@@ -1171,8 +1155,8 @@ static float Play_Rollback(uint32_t tick, const NetRepState *st, const NetRepOwn
 	return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
-/* a server state of the own entity: the error of the prediction of its tick, and the correction (-mp2: only the
- * error, the rollback state corrects, Play_OwnState) */
+/* a server state of the own entity: the error of the prediction of its tick (the rollback state corrects,
+ * Play_OwnState) */
 void Play_OwnUpdate(uint32_t tick, const NetRepState *st) {
 	cEntity *e = play.e;
 	float sp[3];
@@ -1193,24 +1177,6 @@ void Play_OwnUpdate(uint32_t tick, const NetRepState *st) {
 		return;
 	}
 	play.st.err[play.st.n++ % PLAY_ERRS] = err;
-	if (g_Mp2) {
-		return;
-	}
-	float corr = 0.0f;
-	uint32_t replayed = 0;
-	if (err > PLAY_CORRECT_MIN) {
-		corr = Play_Rollback(tick, st, NULL, 0, &replayed);
-		play.st.corr[play.st.nc++ % PLAY_ERRS] = corr;
-		play.st.corrections++;
-		play.corrTotal++;
-		play.st.replayed += replayed;
-	}
-	if (play.log) {
-		const NetRepPred *p = NetRepPredHist_Get(&play.hist, tick);
-		fprintf(play.log, "%u,%d,%.2f,%.2f,%u,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%c\n", tick, play.kind, (double)err,
-			(double)corr, replayed, (double)sp[0], (double)sp[1], (double)sp[2], p ? (double)p->pos[0] : 0.0,
-			p ? (double)p->pos[1] : 0.0, p ? (double)p->pos[2] : 0.0, corr > 0.0f ? 'c' : '-');
-	}
 }
 
 void Play_OwnState(const uint8_t *data, int size) {
@@ -1218,7 +1184,7 @@ void Play_OwnState(const uint8_t *data, int size) {
 	NetRepOwn o;
 	cEntity *e = play.e;
 
-	if (!g_Mp2 || !e || !NetRep_ReadOwn(data, size, &o) || o.kind != NetPl_Kind(e)) {
+	if (!e || !NetRep_ReadOwn(data, size, &o) || o.kind != NetPl_Kind(e)) {
 		return;
 	}
 	const NetRepPred *p = NetRepPredHist_Get(&play.hist, o.tick);
@@ -1343,12 +1309,10 @@ void Play_Status(void) {
 		"max %.1f, %u corrections p50 %.2f p95 %.2f p99 %.2f max %.1f, %u ticks run again\n", play.slot, play.kind,
 		play.tick, play.st.states, play.st.unknown, (double)e[0], (double)e[1], (double)e[2], (double)e[3],
 		play.st.corrections, (double)c[0], (double)c[1], (double)c[2], (double)c[3], play.st.replayed);
-	if (g_Mp2) {
-		Con_Printf("play: -mp2 corrections by pos %u vel %u ang %u act %u state %u move %u, life taken %u (%u with a "
-			"push), %u after a collision with a ship, %u with a cloud or EMI, %u jumps, %u handovers, %u settled\n",
-			play.corrBy[0], play.corrBy[1], play.corrBy[2], play.corrBy[3], play.corrBy[4], play.corrBy[5], play.corrBy[6],
-			play.hits, play.touches, play.effects, play.jumps, play.handovers, play.settles);
-	}
+	Con_Printf("play: corrections by pos %u vel %u ang %u act %u state %u move %u, life taken %u (%u with a push), "
+		"%u after a collision with a ship, %u with a cloud or EMI, %u jumps, %u handovers, %u settled\n", play.corrBy[0],
+		play.corrBy[1], play.corrBy[2], play.corrBy[3], play.corrBy[4], play.corrBy[5], play.corrBy[6], play.hits,
+		play.touches, play.effects, play.jumps, play.handovers, play.settles);
 }
 
 byte Play_TestPress(const char *name, int ticks) {

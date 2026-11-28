@@ -292,7 +292,7 @@ static byte Np_UseNewsPanel(const nativeVal_t *charName, const nativeVal_t *opt)
 	if (!Native_True(r)) {
 		return Mode_Done(&t, 1);
 	}
-	/* not in the original: the head of the monitor on the HUD of a -mp2 instance's player (include/scrap/uichan.h) */
+	/* not in the original: the head of the monitor on the HUD of an instance's player (include/scrap/uichan.h) */
 	Ui_NewsHead(1);
 	return Mode_Done(&t, LvN_PutI("NewsPanel", "ShowingNews", 1) && Mode_GVarSetI("NewsPanelShowHead", 1) &&
 		Mode_EntitySeam(charName, ch) && Mode_VObj(ch, "ArriOpt", cur) && Mode_Arith('+', cur, Mode_I(&t, 1), next) &&

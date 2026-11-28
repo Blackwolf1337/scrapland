@@ -527,10 +527,9 @@ static void Devastator_Fire(cAbstractFile *params) {
 			dist = (float)(Weap_Rand01() * (double)r + 0.0) + d;
 		}
 	}
-	Rep_RewindBegin(v);
+	Rep_PlayerShot(v);
 	Entity_GetTargetAngle(v, ang, dist, &target);
 	Entity_AimWeapon(v, ang[0], ang[1], &dist, &hit, &target, 8);
-	Rep_RewindEnd(v);
 	if (target) {
 		if (Entity_IsType(target, TYEN_WITH_LIFE) && !WLife(target)->god && Rep_Hurt(v, target, "Devastator")) {
 			WLife(target)->life--;

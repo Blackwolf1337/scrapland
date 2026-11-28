@@ -45,7 +45,7 @@ static void Event_AnmChangeRandomAnm(cAbstractFile *params) {
 		mn = 0.0f;
 	}
 	int r;
-	/* ScrapC: a -mp2 player's step draws the same on its server and client (include/scrap/play.h) */
+	/* ScrapC: a player's step draws the same on its server and client (include/scrap/play.h) */
 	if (!NetPl_StepRand(ent, &r)) {
 		r = crt_rand() & 0x7fff;
 	}

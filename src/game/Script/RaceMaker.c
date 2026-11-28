@@ -32,6 +32,7 @@
 #include <limits.h>
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/players.h"
 #include "scrap/scrap.h"
 #include "scrap/script.h"
@@ -51,7 +52,7 @@ static byte Rm_G(const char *name, nativeVal_t *out) {
 	return Mode_G(RM, name, out);
 }
 
-/* the name of an entity of the race (not in the original: a -mp2 free world gives each player's race its own,
+/* the name of an entity of the race (not in the original: a free world gives each player's race its own,
  * include/scrap/players.h) */
 static nativeVal_t *Rm_Name(modeVals_t *t, const char *name) {
 	char own[96];
@@ -59,7 +60,7 @@ static nativeVal_t *Rm_Name(modeVals_t *t, const char *name) {
 	return Mode_S(t, own);
 }
 
-/* not in the original: the entity the race just made is the current player's on a -mp2 free world (its takes, deaths
+/* not in the original: the entity the race just made is the current player's on a free world (its takes, deaths
  * and hits run there, include/scrap/players.h) */
 static byte Rm_Own(const nativeVal_t *e) {
 	if (e->type == NV_ENT) {
@@ -514,7 +515,7 @@ static byte Rm_AbortCameraTravelling(void) {
 	/* not in the original: on an instance the camera is the racing player's (a racer's hit runs this in the world's
 	 * context): its context for the camera's end */
 	int was = PLAYERS_NONE, own = 0;
-	if (Players_Net() && Rm_G("cameraVehicleName", vn) && Mode_EntitySeam(vn, usr) && usr->type == NV_ENT) {
+	if (Net_Side() == NET_INSTANCE && Rm_G("cameraVehicleName", vn) && Mode_EntitySeam(vn, usr) && usr->type == NV_ENT) {
 		int i = Players_Of(Native_Ent(usr));
 		if (i >= 0 && i != Players_Current()) {
 			was = Players_Enter(i);

@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "scrap/coop.h"
+#include "scrap/game.h"
 #include "scrap/global.h"
 #include "scrap/modvars.h"
 #include "scrap/nativeobj.h"
@@ -157,7 +158,7 @@ static int mv_making;
 
 static int MV_Owner(const modVarRef_t *ref, const char *name, const char **mod, const char **key) {
 	/* a module's code makes its own values (an import in the world's context of an instance), no player's */
-	if (!Players_Net() || mv_making || ref->file < 0 || MV_File(ref->file)->vars != ref->vars) {
+	if (Net_Side() != NET_INSTANCE || mv_making || ref->file < 0 || MV_File(ref->file)->vars != ref->vars) {
 		return -1;
 	}
 	const modVar_t *e = MV_Known(ref->file, name);
@@ -269,7 +270,7 @@ static void MV_Made(const char *module, const char *level, const nativeVal_t *mo
 		}
 	}
 	mvSpace_t *s = MV_Bind(mod);
-	if (Players_Net()) {
+	if (Net_Side() == NET_INSTANCE) {
 		ModVar_OverClearModule(g_ModVarModules[first].module);
 	}
 	if (file >= 0) {

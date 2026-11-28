@@ -13,6 +13,7 @@
 #include "scrap/feellog.h"
 #include "scrap/filepak.h"
 #include "scrap/filesys.h"
+#include "scrap/game.h"
 #include "scrap/input.h"
 #include "scrap/coop.h"
 #include "scrap/inputtape.h"
@@ -229,7 +230,7 @@ void CApp_Shutdown(CApp *self) {
 		Net_CloseClientMsg("");
 	}
 	/* not in the original: an instance reports its players before the world closes (include/scrap/travel.h) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Travel_InstanceLeave();
 	}
 	App_DoneGame(self);
@@ -243,7 +244,7 @@ void CApp_Shutdown(CApp *self) {
 	Instance_Close();
 	Watch_Close();
 	Join_Close();
-	if (!g_Instance && !g_HeadlessPlay) {
+	if (Net_Side() != NET_INSTANCE && !g_HeadlessPlay) {
 		Config_Save();
 	}
 	DebugLog_CloseAll();
@@ -319,6 +320,7 @@ byte CApp_Init(CApp *self) {
 	cString_Set(g_ReRunAtExitParams, "");
 	App_ResetParams(self);
 	CApp_ParseCmdLine(self);
+	RepEnt_Init();
 	Con_Print(0, "Debug subsystem initialized.\n", 0);
 	if (self->build) {
 		Pack_Build(".", "Data", self->build);
@@ -373,7 +375,7 @@ byte CApp_InitResume(CApp *self) {
 static void CApp_SFLB_0(CApp *self);
 void CApp_InitGame(CApp *self, const char *level) {
 	/* not in the original: the coop story into the save variables before the level's scripts (include/scrap/coop.h) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Coop_LevelStart(level);
 	} else if (g_Play) {
 		Coop_LevelChar(level);
@@ -659,7 +661,7 @@ static byte CApp_FrameRun(CApp *self) {
 		Input_Update(dt);
 	}
 	/* not in the original: a client's own player steps with this frame's input (include/scrap/play.h) */
-	if (g_Watch) {
+	if (Net_Side() == NET_CLIENT) {
 		Watch_FrameInput();
 	}
 	if (g_DrawNextFrame) {
@@ -737,7 +739,7 @@ int CApp_FrameResume(void) {
 
 void CWinApp_LoadLevel(CApp *app, const char *level) {
 	/* an instance keeps its level: the coordinator moves the players between the levels (include/scrap/travel.h) */
-	if (g_Instance && app->levelPath && app->levelPath[0]) {
+	if (Net_Side() == NET_INSTANCE && app->levelPath && app->levelPath[0]) {
 		Con_Printf("instance: the level change to %s is refused (the coordinator owns the level changes)\n", level);
 		return;
 	}

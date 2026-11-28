@@ -447,7 +447,7 @@ static byte Npc_InitN(void) {
 		return 0;
 	}
 	int u = LvN_GTrue(NPC, "UseMercs");
-	/* a -mp2 client's split start (include/scrap/initsteps.h): the mercenaries are the server's */
+	/* a client's split start (include/scrap/initsteps.h): the mercenaries are the server's */
 	if (u <= 0 || InitSteps_Client()) {
 		return u >= 0;
 	}

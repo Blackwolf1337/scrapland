@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# pa into the conversor and on when its new character is there (AUTO_PRE "conv", in AUTO_MID as $CONV_A); -mp2: the
+# pa into the conversor and on when its new character is there (AUTO_PRE "conv", in AUTO_MID as $CONV_A); the
 # conversor's interface goes by the UI channel
 export CONV_A='@|inst @ usenear $a DM_Conversion_Point|coop: player $a enters the conversor%ui: the conv opens on the client of player $a|30|pa uses the conversor;;@|-|coop: player $a plays as .*a character of the scripts|90|pa has its new character'
 export AUTO_PRE_Mission_IgorCombat='switch $a;switch $b' AUTO_A_Mission_IgorCombat='1 red' AUTO_B_Mission_IgorCombat='2 red'

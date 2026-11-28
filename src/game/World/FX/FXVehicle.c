@@ -2510,11 +2510,9 @@ static void FX_ShipExplosionRun(vec3_t pos, vec3_t vel, float scale, float time,
 	}
 }
 
-/* the effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_ShipExplosion(vec3_t pos, vec3_t vel, float scale, float time, int numFlames, int collision) {
-	if (g_Mp2) {
-		Pres_ShipExplosion(&pos, &vel, scale, time, numFlames, collision);
-	}
+	Pres_ShipExplosion(&pos, &vel, scale, time, numFlames, collision);
 	g_PresIn++;
 	FX_ShipExplosionRun(pos, vel, scale, time, numFlames, collision);
 	g_PresIn--;

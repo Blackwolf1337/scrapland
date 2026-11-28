@@ -9,6 +9,7 @@
 #include <float.h>
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/gvar.h"
 #include "scrap/chartype.h"
 #include "scrap/cstring.h"
@@ -176,7 +177,7 @@ static inline float Parking_Dist2(const cParkingZone *z, const vec3_t *p) {
 /* the zone is farther than the square root of d2 from the player (the instance: from every player) */
 static byte Parking_Far(const cParkingZone *z, cEntity *usr, float d2) {
 	vec3_t tmp;
-	return Players_Net() ? Players_MinDistSq(&z->pos) > d2 : Parking_Dist2(z, Entity_GetPos(usr, &tmp)) > d2;
+	return Net_Side() == NET_INSTANCE ? Players_MinDistSq(&z->pos) > d2 : Parking_Dist2(z, Entity_GetPos(usr, &tmp)) > d2;
 }
 
 /* one zone of each ring; 1 when the player is not in a ship */
@@ -266,7 +267,7 @@ const char *Parking_Find(void *parking, int flag, const vec3_t *pos, vec3_t *out
 	list->iter = saved;
 	/* not in the original: on an instance the zone's place also without a ship or an item in it (a coop member took
 	 * the farthest zone's ship: StealMayorShip's new mayor's ship came at the origin, out of the AI's grid) */
-	if (out && best && (name || Players_Net())) {
+	if (out && best && (name || Net_Side() == NET_INSTANCE)) {
 		*out = best->pos;
 	}
 	return name;

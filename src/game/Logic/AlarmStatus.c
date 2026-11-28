@@ -11,6 +11,7 @@
 #include "scrap/console.h"
 #include "scrap/faction.h"
 #include "scrap/cstring.h"
+#include "scrap/game.h"
 #include "scrap/input.h"
 #include "scrap/vehicleentity.h"
 #include "scrap/staticinit.h"
@@ -34,7 +35,7 @@ static int Alarm_Open(const cAlarm *self) {
 	if (self->locked) {
 		return 0;
 	}
-	return Players_Net() || Input_GetActionSet() == ACTSET_RACER || Input_GetActionSet() == ACTSET_WALK;
+	return Net_Side() == NET_INSTANCE || Input_GetActionSet() == ACTSET_RACER || Input_GetActionSet() == ACTSET_WALK;
 }
 
 /* the strcpy of the original between the 0x200 buffers (both are written by Str_Copy) */
@@ -66,7 +67,7 @@ byte Alarm_IsLocked(cAlarm *self) {
 	if (self->locked) {
 		return 1;
 	}
-	if (!Players_Net() && Input_GetActionSet() != ACTSET_RACER && Input_GetActionSet() != ACTSET_WALK) {
+	if (Net_Side() != NET_INSTANCE && Input_GetActionSet() != ACTSET_RACER && Input_GetActionSet() != ACTSET_WALK) {
 		return 1;
 	}
 	return 0;

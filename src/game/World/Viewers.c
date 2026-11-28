@@ -24,6 +24,7 @@
 #include "scrap/scrapworld.h"
 #include "scrap/viewers.h"
 #include "scrap/world.h"
+#include "game/App/NetInt.h"
 
 #define VIEWERS_FAKE_TURN 0.26f		/* rad/s a test viewer turns (15 degrees a second) */
 #define VIEWERS_FAKE_EYE 300.0f		/* a test viewer's eyes above its node */

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The positional sound census of the second multiplayer design (stage 3.3): the sound sources around a -mp2 client's
+"""The positional sound census of the second multiplayer design (stage 3.3): the sound sources around a client's
 player against single player's at the same spot.
 
-The games run already (a joined -mp2 client, its instance, a single player game of the same level, all with the test
+The games run already (a joined client, its instance, a single player game of the same level, all with the test
 channel). The tool takes the client's view point from its "mirror json", asks the games "sounds src <x> <y> <z>
 <radius>" (src/game/Global/TestChannel.c: the positional sets "ps" and the sound items of the objects "es" within the
 radius) and compares:

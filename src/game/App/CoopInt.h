@@ -1,7 +1,6 @@
 /*
- * The coop story's state shared by Coop.c (story sync, the party, travel), CoopOld.c (the old path's forwarding
- * and menus), CoopTest.c (the automatic test player) and CoopClient.c (the old path's client). Private to these
- * files. Not in the original.
+ * The coop story's state shared by Coop.c (story sync, the party, travel, a member's client) and CoopTest.c (the
+ * automatic test player). Private to these files. Not in the original.
  */
 #ifndef SCRAP_APP_COOPINT_H
 #define SCRAP_APP_COOPINT_H
@@ -13,21 +12,12 @@
 #define CP_AMMO_TRIED 6				/* test: ammo boxes remembered as taken */
 #define CP_FLY_ON 500.0f			/* test: a flight comes this much nearer within CP_FLY_STUCK */
 
-#define CP_STYPES 64				/* items of the HUD's scorer whose class is kept */
-#define CP_SCORER_MSG 6144			/* bytes of the mission's items of the HUD */
-#define CP_VOICES 4
-#define CP_OPTS_MSG (8 + CP_NAME + COOP_OPTS * (COOP_OPT_TEXT + 2))
-#define CP_TABLES 4					/* call tables of one scene (its Load table and the actors' after it) */
 
 #define CP_CDIRTY 256				/* changed variables of the story for the clients between two ticks */
 #define CP_GONE 128					/* entities deleted by the level's start told to the clients */
 #define CP_GONE_MSG (8 + CP_GONE * (CP_NAME + 2))
 
 #define CP_NAME 64					/* bytes of a name of the story (CoordKv's keys) */
-#define CP_SCENE_MSG 8192			/* bytes of a scene's table for the clients */
-#define CP_SCENE_LINES 256
-#define CP_MENU_MSG 8192			/* bytes of a menu message (the hangar's save variables) */
-#define CP_MENU_TITLE 1024
 #define CP_HANGAR "Hangar."			/* the save variables of the ship editor */
 /* rules of data/coop/rules.def (include/scrap/party.h) */
 
@@ -36,14 +26,6 @@
  * same name), clientnot (the variables of the story the clients' copies leave out: the mission, the auto save of a
  * level's start, the instance's level start message), entry (the way point of a chapter's travel, given to the start
  * of the target level) */
-
-typedef struct CpScene {
-	char cls[CP_NAME];
-	const char *module;
-	int ntables;
-	const char *const *lines[CP_TABLES];
-	char dataModule[CP_NAME], dataSection[CP_NAME];	/* the level data section that loads it, "" */
-} CpScene;
 
 typedef struct CoopState {
 	byte on;
@@ -66,26 +48,13 @@ typedef struct CoopState {
 		byte hasBase;
 		long base;					/* its number when it became dirty (0 for a new one) */
 	} dirty[COOP_DIRTY];
-	int nscenes;
-	CpScene scenes[COOP_SCENES];
-	int loading;					/* the scene whose Load table ran last (its later tables join it), -1 */
-	char dataModule[CP_NAME], dataSection[CP_NAME];	/* the level data section that runs, "" */
 	byte inScene;					/* a scene of the scripts plays */
-	int scene;						/* its table (the clients play it), -1 none */
 	int scenePlayer;				/* the member current when it started */
 	uint32_t serial;				/* scenes started so far */
 	uint32_t endingSerial;			/* the one whose end runs (its callback may start the next) */
-	int endingTable;
 	char endingCls[CP_NAME], sceneCls[CP_NAME];
-	char voice[CP_VOICES][128];		/* the file opened on each voice channel */
 	struct {
-		uint8_t sent[CP_OPTS_MSG];	/* the options told to the member last */
-		int sentSize;
-		char choiceEnt[CP_NAME];	/* the entity whose option the member chose, "" */
-		int choice;
-		byte menu;					/* the menu it answers (COOP_MENU_*), 0 */
 		char held[CP_NAME];			/* its character the scripts took (UsrControl -1), "" */
-		char yes[CP_NAME], no[CP_NAME];
 		uint16_t press;				/* test: buttons pressed (NETREP_IN_*) for pressTicks more ticks */
 		int pressTicks;
 		byte pressPulse;			/* the press comes once in four ticks */
@@ -160,24 +129,9 @@ typedef struct CoopState {
 		vec3_t autoItemAt;			/* where the item it went onto last was */
 		char walkWho[CP_NAME];		/* test: the one follower its walk waits for ("" any) */
 	} pl[PLAYERS_MAX];
-	struct {						/* the items of the HUD's scorer made, by name (their class for the clients) */
-		char name[CP_NAME], type[16];
-	} stype[CP_STYPES];
-	int nstype, nsbase, nsitems;
 	char cdirty[CP_CDIRTY][CP_NAME];	/* changed variables of the story for the clients' copies */
 	int ncdirty;
 	byte coverflow;					/* more than that: the whole story goes */
-	char sbase[CP_STYPES][CP_NAME];	/* the standard items of the HUD (before the mission's call) */
-	uint8_t ssent[CP_SCORER_MSG];	/* the mission's items told last */
-	int ssentSize;
-	uint64_t ssentAt, slookAt;		/* when they were told, looked at (instance ms) */
-	uint8_t cscore[CP_SCORER_MSG];	/* client: the instance's mission items (again when the HUD lost them) */
-	int cscoreSize;
-	char cnames[COOP_SCORER_ITEMS][CP_NAME];	/* client: the items it made of them */
-	int ncnames;
-	char targets[COOP_TARGETS * (CP_NAME + 4)];	/* the targets told last (names and slots), "" */
-	uint64_t targetsAt;				/* when (instance ms) */
-	char ctargets[COOP_TARGETS * CP_NAME];	/* client: the names of its copies it set as the targets */
 	int missionPlayer;				/* the mission's member here (Cp_MissionPlayer), -1 */
 	int pilot;						/* the member the parking's mission callbacks of boarding ran for last, -1 */
 	uint16_t missionJoined;			/* its join */
@@ -193,29 +147,10 @@ typedef struct CoopState {
 	int cgoneSize;
 	double failAt;					/* a failed mission: the level starts again then (instance time), 0 */
 	int conv;						/* the member in a character conversor, -1 */
-	char convMachine[CP_NAME];		/* that conversor */
-	byte convAsked;					/* its interface is on the member's client (the machine waits) */
 	uint32_t mainChars;				/* the main characters of the scripts made so far (their names) */
 	char mainChar[CP_NAME];
-	char via[CP_NAME];				/* the function of a menu's answer that runs ("" none) */
-	struct {						/* client: the options of the instance */
-		char ent[CP_NAME];
-		int n, cur;
-		char opt[COOP_OPTS][COOP_OPT_TEXT];
-	} copt;
-	char clientScene[CP_NAME];		/* client: the scene it plays for its instance */
-	int pendingSize;				/* client: a scene message that waits for the client's own level to run */
-	uint8_t pending[CP_SCENE_MSG];
-	byte skipped;					/* client: it ended here (Escape, or its last frame before the instance's) */
-	byte aborting;					/* client: Escape ends it */
 	byte ended;						/* client: the story is finished, the world is left */
-	byte coop;						/* client: its instance plays the coop story */
 	byte world;						/* client: its world plays the coop story (the cue of the coordinator) */
-	byte replay;					/* client: the scene of the instance starts */
-	byte cmenu;						/* client: the instance's menu it shows (COOP_MENU_*), 0 */
-	byte testEdit;					/* client test: SCRAP_COOP_SHIPEDIT */
-	double cmenuAt;
-	double sceneAt;					/* client: when it began */
 	char notice[256];
 } CoopState;
 
@@ -224,25 +159,10 @@ extern CoopState g_Coop;
 byte Cp_ClientStoryVar(const char *name);
 byte Cp_InList(const char *const *list, const char *s);
 int Cp_MissionPlayer(void);
-int Cp_OptionsMsg(NetRepBuf *w, cEntity *t);
 int Cp_Player(void);
-int Cp_SceneMsg(uint8_t *buf, int size);
-void Cp_ConvPicked(int i, const char *cls);
-void Cp_GetVars(NetRepReader *r, byte act);
-void Cp_MenuFunc(int i, const char *fn);
-void Cp_PutVars(NetRepBuf *w, byte act);
-void Cp_ShipEdited(int i, NetRepReader *r);
-void Cp_SputnikDone(int i, NetRepReader *r);
-void Cp_TellOptions(void);
-void Cp_TellScorer(void);
 void Cp_TellStory(int to, byte all);
-void Cp_TellTargets(void);
 void Cp_ToAll(const uint8_t *buf, int size);
 void Cp_ToClient(int i, const uint8_t *buf, int size);
 void Cp_ToLeader(int i);
-void Cp_ToNear(int s, const uint8_t *buf, int size);
-
-/* the engine variables of the four timers of the HUD and their direction (CoopOld.c, CoopClient.c) */
-extern const char *const g_CoopTimerVars[];
 
 #endif

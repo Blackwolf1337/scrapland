@@ -1,5 +1,5 @@
 /*
- * The replication v2 on the instance (stage 3.2, -mp2), see include/scrap/repent.h: the slots of every entity, the
+ * The replication v2 on the instance (stage 3.2), see include/scrap/repent.h: the slots of every entity, the
  * class block, the entity variable journal and its messages; the declared state and the test verb "mirror" of both
  * sides. Not in the original.
  *
@@ -35,6 +35,7 @@
 #include "scrap/world.h"
 
 #include "../Global/testchannel.h"
+#include "game/App/NetInt.h"
 
 #define RE_CONNS 1024				/* NET2_MAX_CONNS */
 #define RE_JOURNAL (1 << 19)		/* journal entries of all entities (the pool grows to it in chunks) */
@@ -50,8 +51,6 @@
 #define RE_LOOK_EVERY 8				/* snapshots between two looks of an entity whose journal did not change (the load
 									   stage: the look strings of 2000 traffic ships each snapshot were a third of the
 									   gather) */
-
-byte g_Mp2;
 
 typedef struct ReRec {
 	cEntity *e;						/* NULL: free */
@@ -105,10 +104,12 @@ static byte RepEnt_ReadBack(cEntity *e, const NetRepJVal *j, NetRepJVal *out);
 
 byte RepEnt_ParseParam(const char *param, const char *ext) {
 	(void)ext;
-	if (crt_stricmp("mp2", param)) {
-		return 0;
-	}
-	g_Mp2 = 1;
+	/* -mp2 chose this path while the first replication was still there; it is the only one now, the argument of old
+	 * command lines is taken and does nothing */
+	return !crt_stricmp("mp2", param);
+}
+
+void RepEnt_Init(void) {
 	Pres_Init();
 	if (g_Instance && !re.j) {
 		re.j = NetRepJ_Create(NETREP_MAX_ENTS, RE_JOURNAL);
@@ -117,7 +118,6 @@ byte RepEnt_ParseParam(const char *param, const char *ext) {
 			re.rec[s].look = -1;
 		}
 	}
-	return 1;
 }
 
 /* ---- the declared state (both sides) ---- */
@@ -149,6 +149,124 @@ int RepEnt_Kind(cEntity *e) {
 	return Entity_IsType(e, TYEN_OBJECT) ? REPENT_OBJECT : REPENT_BASE;
 }
 
+/* the path the model of an object was loaded from (CGameModel_Name is only its file name), "" */
+static const char *RepEnt_ModelPath(cEntity *e) {
+	CGameModel *m = &Obj(e)->model;
+	const char *path = CGameModel_IsLoaded(m) && m->Model->scene ? m->Model->scene->name : "";
+	return path ? path : "";
+}
+
+static const char *RepEnt_VarS(cEntity *e, const char *name) {
+	char *s = NULL;
+	return Entity_VarS(e, name, &s, 0) && s ? s : "";
+}
+
+/* how the client builds the replica of a ship, character, missile or item: S|model|pilot|motor 0..3|class|weapon
+ * slots|T for the rail traffic, C|class, M|model|MISSILE_WEAP_|MISSILE_FX_|level or I|model (ReplicaEnt_BuildLook) */
+static void RepEnt_LookOf(cEntity *e, int kind, char *out, int size) {
+	if (kind == NETREP_ITEM) {
+		Str_PrintfQuiet(out, size, "I|%s", RepEnt_ModelPath(e));
+		return;
+	}
+	if (kind == NETREP_MISSILE) {
+		const cMissileEntity *m = Missile(e);
+		Str_PrintfQuiet(out, size, "M|%s|%d|%d|%d", RepEnt_ModelPath(e), m->weap, m->fx, m->level);
+		return;
+	}
+	cWithLifeEntity *w = WLife(e);
+	const char *cls = w->actCtrl && w->actCtrl->cls ? w->actCtrl->cls->name : "";
+
+	if (kind == NETREP_CHAR) {
+		Str_PrintfQuiet(out, size, "C|%s", cls);
+		return;
+	}
+	/* the rail traffic (its AI states, the traffic's embedded effect of EmbeddedFXVehicle.c): T, the client's copy has no
+	 * AI and shows the effect by cVehicleTraffic.active */
+	cAIVehicle *ai = Entity_GetAI(e);
+	int st = ai ? cAIVehicle_GetState(ai) : -1;
+	Str_PrintfQuiet(out, size, "S|%s|%s|%s|%s|%s|%s|%s|%s|%s", RepEnt_ModelPath(e),
+		RepEnt_VarS(e, "MPil0"), RepEnt_VarS(e, "MEng0"), RepEnt_VarS(e, "MEng1"), RepEnt_VarS(e, "MEng2"), RepEnt_VarS(e, "MEng3"),
+		cls, cWeaponManager_GetWeapList(&Veh(e)->weapons), st == AIV_TRAFFIC || st == AIV_TRAFFIC_INDOOR ? "T" : "");
+}
+
+/* the index + 1 of the action in its class, 0 none */
+uint16_t RepEnt_ActIndex(const cActClass *cls, const cAction *a) {
+	uint16_t i = 1;
+	for (const cAction *x = cls->first; x; x = x->next, i++) {
+		if (x == a) {
+			return i;
+		}
+	}
+	return 0;
+}
+
+static float RepEnt_SampleDt(cEntity *e) {
+	cSlotController *sc = Obj(e)->slot;
+	/* a player's entity is stepped at the tick (NetPl_Step) */
+	if (Obj(e)->netStep) {
+		return 0.0f;
+	}
+	float t = sc ? sc->time : 0.0f;
+	return t < 0.0f ? 0.0f : t;
+}
+
+static void RepEnt_StateOf(cEntity *e, int kind, NetRepState *s) {
+	cWithLifeEntity *w = WLife(e);
+	cObjEntity *o = Obj(e);
+
+	memset(s, 0, sizeof(*s));
+	s->pos[0] = NetRep_QPos(e->pos.x);
+	s->pos[1] = NetRep_QPos(e->pos.y);
+	s->pos[2] = NetRep_QPos(e->pos.z);
+	s->vel[0] = NetRep_QVel(o->vel.x);
+	s->vel[1] = NetRep_QVel(o->vel.y);
+	s->vel[2] = NetRep_QVel(o->vel.z);
+	s->ang[0] = NetRep_QAng(o->ang.x);
+	s->ang[1] = NetRep_QAng(o->ang.y);
+	s->ang[2] = NetRep_QAng(o->ang.z);
+	float dt = RepEnt_SampleDt(e) * 1000.0f;
+	s->dt = (uint16_t)(dt > 65535.0f ? 65535.0f : dt + 0.5f);
+	s->flags = e->active ? NETREP_FL_ACTIVE : 0;
+	if (kind == NETREP_ITEM) {
+		return;
+	}
+	if (kind == NETREP_MISSILE) {
+		/* a missile: its bees in life, the slot + 1 of the entity that fired it in view[0] */
+		cEntity *parent = Missile(e)->parent[0] ? World_FindEntity(Missile(e)->parent) : NULL;
+		int ps = parent ? RepEnt_Slot(parent) : -1;
+		int n = Missile(e)->swarmCount;
+		s->life = (int16_t)(n > 32767 ? 32767 : n < 0 ? 0 : n);
+		s->view[0] = (uint16_t)(ps + 1);
+		return;
+	}
+	s->life = (int16_t)(w->life > 32767 ? 32767 : w->life < -32768 ? -32768 : w->life);
+	s->flags |= Players_Of(e) >= 0 ? NETREP_FL_PLAYER : 0;
+	if (kind == NETREP_SHIP) {
+		cVehicleEntity *v = (cVehicleEntity *)e;
+		s->ctrl[0] = NetRep_QCtrl(v->controls.acc);
+		s->ctrl[1] = NetRep_QCtrl(v->controls.str);
+		s->weapon = (uint8_t)v->weapons.curWeap;
+		s->flags |= (v->controls.fire ? NETREP_FL_FIRE : 0) | (cVehicleEntity_InPlace(e) ? NETREP_FL_INPLACE : 0) |
+			Faction_Flags(e);
+		return;
+	}
+	cWalkCharEntity *c = WChar(e);
+	s->flags |= (c->falling ? NETREP_FL_FALLING : 0) | (c->walking ? NETREP_FL_WALKING : 0) | Faction_Flags(e);
+	s->view[0] = NetRep_QAng(c->view.x);
+	s->view[1] = NetRep_QAng(c->view.y);
+	cActCtrl *ctrl = w->actCtrl;
+	if (ctrl && ctrl->cls) {
+		for (int l = 0; l < NETREP_LAYERS; l++) {
+			const cActLayer *ly = &ctrl->layers[l];
+			if (ly->on && ly->action) {
+				s->act[l] = RepEnt_ActIndex(ctrl->cls, ly->action);
+				float t = ly->time * 1000.0f;
+				s->actTime[l] = t > 0.0f ? (uint32_t)(t + 0.5f) : 0;
+			}
+		}
+	}
+}
+
 static int32_t RepEnt_Ms(float t) {
 	float v = t * 1000.0f;
 	return !(v > -2.0e9f) ? -2000000000 : v > 2.0e9f ? 2000000000 : (int32_t)lrintf(v);
@@ -159,7 +277,7 @@ static void RepEnt_Layers(const cActCtrl *ctrl, NetRepState *s) {
 	static const int at[2][2] = { { REPX_ACT2, REPX_ACT2T }, { REPX_ACT3, REPX_ACT3T } };
 	for (int l = 0; l < 4; l++) {
 		const cActLayer *ly = &ctrl->layers[l];
-		uint16_t a = ly->on && ly->action ? Rep_ActIndex(ctrl->cls, ly->action) : 0;
+		uint16_t a = ly->on && ly->action ? RepEnt_ActIndex(ctrl->cls, ly->action) : 0;
 		uint32_t t = a ? (uint32_t)(ly->time > 0.0f ? RepEnt_Ms(ly->time) : 0) : 0;
 		if (l < NETREP_LAYERS) {
 			s->act[l] = a;
@@ -174,7 +292,7 @@ static void RepEnt_Layers(const cActCtrl *ctrl, NetRepState *s) {
 
 void RepEnt_State(cEntity *e, int kind, NetRepState *s) {
 	if (kind >= NETREP_SHIP && kind <= NETREP_ITEM) {
-		Rep_StateOf(e, kind, s);
+		RepEnt_StateOf(e, kind, s);
 	} else {
 		memset(s, 0, sizeof(*s));
 		s->pos[0] = NetRep_QPos(e->pos.x);
@@ -189,7 +307,7 @@ void RepEnt_State(cEntity *e, int kind, NetRepState *s) {
 			s->vel[k] = NetRep_QVel((&o->vel.x)[k]);
 			s->ang[k] = NetRep_QAng((&o->ang.x)[k]);
 		}
-		float dt = Rep_SampleDtOf(e) * 1000.0f;
+		float dt = RepEnt_SampleDt(e) * 1000.0f;
 		s->dt = (uint16_t)(dt > 65535.0f ? 65535.0f : dt + 0.5f);
 		if (kind == REPENT_LIFE) {
 			int life = WLife(e)->life;
@@ -463,7 +581,7 @@ void RepEnt_Note(cEntity *e, const char *name, const char *text) {
 /* the look string of an entity of a v2 kind (O|model|action class) */
 static void RepEnt_Look(cEntity *e, int kind, char *out, int size) {
 	if (kind >= NETREP_SHIP && kind <= NETREP_ITEM) {
-		Rep_LookOf(e, kind, out, size);
+		RepEnt_LookOf(e, kind, out, size);
 		return;
 	}
 	const char *model = "", *act = "";
@@ -939,10 +1057,6 @@ void RepEnt_MirrorEnt(tcBuf *b, int n, int slot, uint32_t gen, cEntity *e, const
 
 void RepEnt_Mirror(tcBuf *b, const char *arg) {
 	(void)arg;
-	if (!g_Mp2) {
-		TC_Add(b, "error: not -mp2\n", -1);
-		return;
-	}
 	if (!g_Instance) {
 		ReplicaEnt_Mirror(b);
 		return;

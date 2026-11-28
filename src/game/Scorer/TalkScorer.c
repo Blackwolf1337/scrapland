@@ -3,7 +3,7 @@
  * character, the use text of the character in front of it, and the talk functions of SScorer. See
  * include/scrap/scorerhud.h.
  *
- * Not in the original: on a -mp2 instance each player has a talk of its own (stage 4.3): its time and whole time (the
+ * Not in the original: on an instance each player has a talk of its own (stage 4.3): its time and whole time (the
  * engine variables RemainTalkTime and FullTalkTime read and set in its context, g_GVarRedirect) and its speech
  * callback; Scorer_TalkTickPlayers runs them down every tick in each player's context, as the drawing of the talk does
  * in single player. The world's context keeps the talk of the original.
@@ -188,7 +188,7 @@ static cPy_Function g_TalkCallback;
 static int g_TalkPlayer = PLAYERS_NONE;
 static uint16_t g_TalkJoined;
 
-/* a -mp2 instance: the talk of each player (copies of the two engine variables with the player's values, its
+/* an instance: the talk of each player (copies of the two engine variables with the player's values, its
  * callback and the join that set it) */
 typedef struct {
 	cGVar remain, full;
@@ -334,14 +334,12 @@ static void cTalkScorer_DrawUse(cTalkScorer *self, int player, float *pos) {
 	float x, y, w, h;
 	int n, v, nOpt = 0;
 
-	if (t) {
-		cArrowIndicator *arrow = &WLife(t)->arrow;
-		opt = cArrowIndicator_GetOpt(arrow, arrow->iOpt);
-		nOpt = arrow->nOpt;
-	} else {
-		/* not in the original: a coop client shows the options of its instance's character (include/scrap/coop.h) */
-		opt = Coop_ClientOption(&nOpt);
+	if (!t) {
+		return;
 	}
+	cArrowIndicator *arrow = &WLife(t)->arrow;
+	opt = cArrowIndicator_GetOpt(arrow, arrow->iOpt);
+	nOpt = arrow->nOpt;
 	if (!opt || !(p = strchr(opt, ':'))) {
 		return;
 	}
@@ -391,9 +389,7 @@ static void cTalkScorer_DrawUse(cTalkScorer *self, int player, float *pos) {
 void Scorer_CancelSpeech(float time) {
 	NetAudit_Site(NA_HUD, "speech.cancel");
 	NetAudit_Talk("cancel", "%.2f", (double)time);
-	if (g_Mp2) {
-		Pres_SpeechCancel(time);
-	}
+	Pres_SpeechCancel(time);
 	g_RemainTalkTime = time;
 }
 
@@ -443,13 +439,7 @@ static void Talk_AddCallbackParam(cPy_Function *cb, const nativeVal_t *item) {
 void Scorer_SetSpeechText(const char *text, float time, int r, int g, int b) {
 	NetAudit_Site(NA_HUD, "speech.text");
 	NetAudit_Talk("speech", "%.2f \"%s\"", (double)time, text);
-	if (g_Mp2) {
-		Pres_SpeechText(text, time, r, g, b);
-	}
-	/* not in the original: the coop story's conversations on the clients (include/scrap/coop.h) */
-	if (g_Instance) {
-		Coop_SpeechText(text, time, r, g, b);
-	}
+	Pres_SpeechText(text, time, r, g, b);
 	g_RemainTalkTime = 0.0f;
 	Taunts_UpdateEndTime(&g_pWorld->logic);
 	Str_Copy(g_TalkText, text, TALK_TEXT_SIZE);

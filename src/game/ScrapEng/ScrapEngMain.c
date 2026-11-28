@@ -579,9 +579,7 @@ const void *Eng_Identity(const void *v) {
 byte Music_Play(const char *name, const char *cmd, float volume) {
 	CHECK(cmd);
 	NetAudit_Name(NA_MUSIC, "music.", cmd);
-	if (g_Mp2) {
-		Pres_Music(name, cmd, volume);
-	}
+	Pres_Music(name, cmd, volume);
 	if (!crt_stricmp(cmd, "play")) {
 		return Music_PlayFile(name, NULL);
 	}

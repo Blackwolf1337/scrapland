@@ -11,6 +11,7 @@
 #include "scrap/global.h"
 #include "scrap/mathlib.h"
 #include "scrap/netaudit.h"
+#include "scrap/players.h"
 #include "scrap/pres.h"
 #include "scrap/repent.h"
 #include "scrap/sound.h"
@@ -2248,11 +2249,9 @@ static void FX_MoneyTransferRun(cEntity *from, cEntity *to, float time) {
 	}
 }
 
-/* the effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_MoneyTransfer(cEntity *from, cEntity *to, float time) {
-	if (g_Mp2) {
-		Pres_FxEnt(PRES_FX_MONEY, from->name, to->name, time, 0, NULL);
-	}
+	Pres_FxEnt(PRES_FX_MONEY, from->name, to->name, time, 0, NULL);
 	g_PresIn++;
 	FX_MoneyTransferRun(from, to, time);
 	g_PresIn--;
@@ -2292,11 +2291,9 @@ static void FX_CharacterConversionRun(cEntity *attacker, cEntity *attacked, floa
 	SoundSys_PlayAt(snd, name, &pos, vol);
 }
 
-/* the effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_CharacterConversion(cEntity *attacker, cEntity *attacked, float time) {
-	if (g_Mp2) {
-		Pres_FxEnt(PRES_FX_CONVERSION, attacker->name, attacked->name, time, 0, NULL);
-	}
+	Pres_FxEnt(PRES_FX_CONVERSION, attacker->name, attacked->name, time, 0, NULL);
 	g_PresIn++;
 	FX_CharacterConversionRun(attacker, attacked, time);
 	g_PresIn--;
@@ -2331,9 +2328,9 @@ static void FX_CharacterConversorRun(cEntity *character, cEntity *conversor, int
 	el->timeOut = b;
 }
 
-/* the effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_CharacterConversor(cEntity *character, cEntity *conversor, int phase, float a, float b) {
-	if (g_Mp2 && character && conversor) {
+	if (character && conversor) {
 		Pres_FxEnt(PRES_FX_CONVERSOR, character->name, conversor->name, 0.0f, phase, NULL);
 	}
 	g_PresIn++;
@@ -2438,9 +2435,9 @@ static cEntity *FXC_ReadParams(cAbstractFile *f, char *name, char *name2, void *
 	cAbstractFile_ReadString(f, name2, 0x80);
 	VFile_Read(f, v, 4);
 	cEntity *ch = World_FindEntity(name);
-	/* not in the original: a -mp2 client's event of a character the server has already taken away (a possession's
+	/* not in the original: a client's event of a character the server has already taken away (a possession's
 	 * old character): nothing */
-	if (!ch && g_Mp2) {
+	if (!ch && Net_Side() == NET_CLIENT) {
 		return NULL;
 	}
 	CHECK(ch);

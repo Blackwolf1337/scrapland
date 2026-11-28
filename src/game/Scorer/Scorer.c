@@ -12,6 +12,7 @@
 #include "scrap/console.h"
 #include "scrap/embeddedfxchar.h"
 #include "scrap/fonts.h"
+#include "scrap/game.h"
 #include "scrap/itementity.h"
 #include "scrap/missileentity.h"
 #include "scrap/netaudit.h"
@@ -322,9 +323,7 @@ cScorerModel *cScorer_FindModel(cScorer *scorer, const char *name) {
 
 void cScorer_Clear(cScorer *scorer) {
 	NetAudit_Site(NA_HUD, "scorer.clear");
-	if (g_Mp2) {
-		Pres_HudClear(scorer);
-	}
+	Pres_HudClear(scorer);
 	scorer->found = NULL;
 	cString_Set(&scorer->defaultItem, NULL);
 	scorer->cursor = NULL;
@@ -334,9 +333,9 @@ void cScorer_Clear(cScorer *scorer) {
 	cPy_Function_SetFunc(&scorer->onPrev, NULL);
 	cPy_Function_SetFunc(&scorer->onNext, NULL);
 	for (cScorerItem *it = scorer->items; it; it = it->next) {
-		/* not in the original: a -mp2 client's own clear keeps the items of the server's world scorer (the level's
+		/* not in the original: a client's own clear keeps the items of the server's world scorer (the level's
 		 * start made them before the client's HUD: a race's timer); the server's clear takes them too */
-		if (it->level && g_Mp2 && g_Watch && !g_PresIn) {
+		if (it->level && Net_Side() == NET_CLIENT && !g_PresIn) {
 			continue;
 		}
 		it->delMe = 1;
@@ -435,7 +434,7 @@ void Scorer_Tick(int player) {
 	if (!sc) {
 		return;
 	}
-	/* the HUD models of the players of a -mp2 instance tick with the world's scorer 0, each in its player's context */
+	/* the HUD models of the players of an instance tick with the world's scorer 0, each in its player's context */
 	if (g_PresHud && player == 0 && Players_Current() == PLAYERS_NONE) {
 		for (int i = 0; i < PLAYERS_MAX; i++) {
 			if (Pres_HudMade(i)) {
@@ -463,9 +462,7 @@ void Scorer_Tick(int player) {
 /* a new item of the class type, first in the list or last (append) */
 cScorerItem *cScorer_AddItem(cScorer *scorer, const char *name, const char *type, byte append) {
 	NetAudit_Name(NA_HUD, "scorer.add:", type);
-	if (g_Mp2) {
-		Pres_HudAdd(scorer, name, type, append);
-	}
+	Pres_HudAdd(scorer, name, type, append);
 	/* the item classes of SScorer.Add by type name, in the order the original compares them */
 	const struct {
 		const char *type;
@@ -526,8 +523,6 @@ cScorerItem *cScorer_AddItem(cScorer *scorer, const char *name, const char *type
 	}
 	cString_Set(&it->name, name);
 	it->player = scorer->player;
-	/* not in the original: include/scrap/coop.h */
-	Coop_ScorerAdded(name, type);
 	if (!append) {
 		it->next = scorer->items;
 		scorer->items = it;
@@ -675,7 +670,7 @@ static cScorer *g_Scorers;
 
 cScorer *Scorer_Get(int player) {
 	if (player < 4 && player >= 0) {
-		/* a -mp2 instance: scorer 0 of a player's context is that player's HUD model (include/scrap/pres.h) */
+		/* an instance: scorer 0 of a player's context is that player's HUD model (include/scrap/pres.h) */
 		if (g_PresHud && !player && Players_Current() != PLAYERS_NONE) {
 			return Pres_HudModel(-1);
 		}
@@ -797,7 +792,7 @@ void Scorer_Done(void) {
 		CHECK(g_Scorers != NULL);
 		sc = g_Scorers;
 	}
-	/* not in the original: the HUD models of a -mp2 instance's players go with the world's scorers (their images were
+	/* not in the original: the HUD models of an instance's players go with the world's scorers (their images were
 	 * left at the shutdown's check of the count of images) */
 	for (int i = 0; g_PresHud && i < PLAYERS_MAX; i++) {
 		Pres_HudReset(i);
@@ -901,9 +896,7 @@ uint32_t Scorer_ColorLerp(uint32_t a, uint32_t b, float t) {
 
 void ScorerFade_Start(ScorerFade *fade, uint32_t from, uint32_t to, float time) {
 	NetAudit_Site(NA_FADE, "fade");
-	if (g_Mp2) {
-		Pres_Fade((const cScorer *)((const byte *)fade - offsetof(cScorer, fade)), from, to, time);
-	}
+	Pres_Fade((const cScorer *)((const byte *)fade - offsetof(cScorer, fade)), from, to, time);
 	fade->from[0] = (float)(int)(from >> 16 & 0xff);
 	fade->from[1] = (float)(int)(from >> 8 & 0xff);
 	fade->from[2] = (float)(int)(from & 0xff);
@@ -939,9 +932,7 @@ static void ScorerFade_Draw(ScorerFade *fade, int player, float dt) {
 
 void ScorerCinema_Set(ScorerCinema *cinema, byte on, float time) {
 	NetAudit_Site(NA_CINEMA, "cinema");
-	if (g_Mp2) {
-		Pres_Cinema((const cScorer *)((const byte *)cinema - offsetof(cScorer, cinema)), on, time);
-	}
+	Pres_Cinema((const cScorer *)((const byte *)cinema - offsetof(cScorer, cinema)), on, time);
 	CHECK(time >= 0);
 	if (time == 0.0f) {
 		cinema->time = 1.0f;

@@ -83,7 +83,7 @@ byte Travel_Request(const char *rider, const char *level, const char *entrance, 
  * along, include/scrap/coop.h): 1 when it was handed to the coordinator or refused with the player given back */
 byte Travel_Go(int i, const char *level, const char *entrance, const char *door, byte party);
 /* single player's own level change (SaveGame.QLoad: a challenge, a super deal and its end) in the current player's
- * context on a -mp2 sandbox or freeroam instance: the player travels to map ("Levels/<level>") at its way point
+ * context on a sandbox or freeroam instance: the player travels to map ("Levels/<level>") at its way point
  * (Spawn, ComeFrom); a super deal's map is an instance of its own for the player's group (TRAVEL_SESSION in the
  * level's name); 1 when it was such a change */
 byte Travel_QLoad(const char *map);

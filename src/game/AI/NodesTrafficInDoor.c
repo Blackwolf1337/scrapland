@@ -95,7 +95,7 @@ static void CNodesTrafficInDoor_UpdateVehicles(CNodesTrafficInDoor *self);
 static byte TrafficInDoor_Frame(void) {
 	/* not in the original: a client's indoor traffic comes from the server; its own manager points at ships the
 	 * client deleted or never made */
-	if (g_Watch) {
+	if (Net_Side() == NET_CLIENT) {
 		return 1;
 	}
 	CNodesTrafficInDoor_UpdateVehicles((CNodesTrafficInDoor *)g_NodesTrafficInDoor);

@@ -124,9 +124,9 @@ static void NA_LogFirst(const char *prefix, const char *name) {
 }
 
 static void NA_Count(netAuditCat_t cat, const char *prefix, const char *name, byte byText) {
-	/* a presentation sink a replay of a -mp2 client's own entity reached: played a second time (the replay's sinks
+	/* a presentation sink a replay of a client's own entity reached: played a second time (the replay's sinks
 	 * are muted before they count, include/scrap/play.h) */
-	if (g_PlayReplaying && g_Mp2 && cat <= NA_CAMERA && cat != NA_SOUNDSRC) {
+	if (g_PlayReplaying && cat <= NA_CAMERA && cat != NA_SOUNDSRC) {
 		NA_Count(NA_PREDICT, "pred.twice:", prefix, 0);
 	}
 	naEntry *e = NA_Find(cat, prefix, name, byText);
@@ -260,7 +260,7 @@ void NetAudit_Talk(const char *op, const char *fmt, ...) {
 	vsnprintf(text, sizeof(text), fmt, ap);
 	va_end(ap);
 	int pl = Players_Current();
-	if (!Players_Net()) {
+	if (Net_Side() != NET_INSTANCE) {
 		Str_Copy(ctx, "-", sizeof(ctx));
 	} else if (pl == PLAYERS_NONE) {
 		Str_Copy(ctx, "w", sizeof(ctx));

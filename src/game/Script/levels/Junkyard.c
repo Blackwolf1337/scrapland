@@ -28,6 +28,7 @@
 
 #include "scrap/coop.h"
 #include "scrap/scrap.h"
+#include "scrap/uichan.h"
 #include "Levels.h"
 
 /* the level of the refs of this file's modules (PORT_LCALL, PORT_LOWN) */
@@ -907,7 +908,7 @@ static byte Rusty_EnterEditShipTutorial(const nativeVal_t *a) {
 	Native_Free(&name);
 	/* not in the original: the tutorial goes with the coop story's editor to the member's client
 	 * (include/scrap/coop.h) */
-	if (ok && Coop_ShipEditAway()) {
+	if (ok && Ui_Open(UI_K_SHIPEDIT)) {
 		return 1;
 	}
 	if (ok) {

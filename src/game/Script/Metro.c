@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "scrap/actions.h"
+#include "scrap/game.h"
 #include "scrap/play.h"
 #include "scrap/travel.h"
 #include "scrap/pyentity.h"
@@ -113,7 +114,7 @@ static byte Metro_EntSet(const nativeVal_t *name, const char *var, const nativeV
 static byte Metro_RecoverUsr(void) {
 	nativeVal_t zero, player;
 	/* the instance's players keep their controls (their ride sets no PlayerName) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		return 1;
 	}
 	Native_SetInt(&zero, 0);
@@ -464,11 +465,11 @@ int Metro_Stations(const char **names, int max) {
 static byte Metro_OnUse(nativeVal_t *params) {
 	static const char *const mods[] = { "Menu", "Init", NULL };
 	/* an instance has no menus: the player's client shows the map (include/scrap/travel.h) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		nativeVal_t tmp1, tmp2;
 		const nativeVal_t *u = Native_GetItem(params, 0, 1, &tmp1), *d = Native_GetItem(params, 1, 1, &tmp2);
 		byte ok = u && d;
-		/* the -mp2 instance: the same map and pick, counted as an interface of the player (include/scrap/uichan.h) */
+		/* the instance: the same map and pick, counted as an interface of the player (include/scrap/uichan.h) */
 		if (ok && !Ui_Metro(Native_Text(u), Native_Text(d))) {
 			Travel_MetroUse(Native_Text(u), Native_Text(d));
 		}

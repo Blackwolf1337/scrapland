@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "scrap/coop.h"
+#include "scrap/game.h"
 #include "scrap/nativeobj.h"
 #include "scrap/play.h"
 #include "scrap/players.h"
@@ -55,11 +56,12 @@ static byte Pk_G(const char *name, nativeVal_t *slot) {
 	return Mode_Read(PK, name, slot);
 }
 
-/* the instance on the old path: the own ships of its players are the instance's (src/game/App/Replicate.c: called,
- * parked, lost), the engine's parking callbacks take no ship as the player's own there (Parking.PlayerShip may be
- * None); with single player's flows of the players (include/scrap/play.h, Rep_SpFlows) they are single player's */
+/* an instance of the coop story or the PvP modes (their own rules): the own ships of its players are the instance's
+ * (src/game/App/Replicate.c: called, parked, lost), the engine's parking callbacks take no ship as the player's own
+ * there (Parking.PlayerShip may be None); with single player's flows of the players (include/scrap/play.h,
+ * Rep_SpFlows) they are single player's */
 static byte Pk_NotOwn(void) {
-	return Players_Net() && !Rep_SpFlows();
+	return Net_Side() == NET_INSTANCE && !Rep_SpFlows();
 }
 
 /* Pk_NotOwn, but the coop story's party ship (the world's own Parking.PlayerShip of the level's start, Pk_BrowseItemPosN)
@@ -143,7 +145,7 @@ static byte Pk_SetCam(const nativeVal_t *name) {
 	return PORT_CALL(Scrap, SetCam, NULL, "iv", 0L, name);
 }
 
-/* Pk_SetCam of the camera that follows the player's entity again at the end of a camera path (a -mp2 client's camera
+/* Pk_SetCam of the camera that follows the player's entity again at the end of a camera path (a client's camera
  * follows its own entity itself, Play.c: no presentation record, include/scrap/pres.h) */
 static byte Pk_SetOwnCam(const nativeVal_t *name) {
 	Pres_Derive();
@@ -288,7 +290,7 @@ static byte Pk_UseShipN(const nativeVal_t *const *a, nativeVal_t *out) {
 	nativeVal_t parking;
 	(void)out;
 	/* not in the original: another player's own ship on an instance is not for this player */
-	if (Players_Net() && a[1]->type == NV_STR && Players_OthersOwn(Native_Text(a[1]))) {
+	if (Net_Side() == NET_INSTANCE && a[1]->type == NV_STR && Players_OthersOwn(Native_Text(a[1]))) {
 		return Mode_Done(&t, 1);
 	}
 	/* BoxName="Parking" */
@@ -708,7 +710,7 @@ static byte Pk_SetDtritusPlateN(const nativeVal_t *v, const nativeVal_t *active)
 	}
 	/* not in the original: on an instance the world's ship of the scripts may be gone (the coop party's ship destroyed,
 	 * a respawned ship's plate then had a dead handle's Name read: an error every respawn) */
-	if (t > 0 && Players_Net()) {
+	if (t > 0 && Net_Side() == NET_INSTANCE) {
 		t = Pk_G("PlayerShip", &plate) ? plate.type != NV_ENT || Native_Ent(&plate) != NULL : -1;
 		Native_Free(&plate);
 	}
@@ -1020,7 +1022,7 @@ static byte Pk_ParkedDeatN(const nativeVal_t *v, const nativeVal_t *attacker, na
 	if (other) {
 		/* the instance: a parked ship may die away from its place (a box there can be refused: None) */
 		if (!Mode_IncSaveVar("Stats.Parking") || !Mode_VObjRead(v, "MovePos", vPos) || !Pk_BoxAt(Mode_S(&t, "Parking"), vPos, l) ||
-			(!(Players_Net() && l->type == NV_NONE) && !LvN_SetF(l, "rTime", 0.1)) || !Mode_VDel(v) || !Mode_UsrHandle(usr)) {
+			(!(Net_Side() == NET_INSTANCE && l->type == NV_NONE) && !LvN_SetF(l, "rTime", 0.1)) || !Mode_VDel(v) || !Mode_UsrHandle(usr)) {
 			return Mode_Done(&t, 0);
 		}
 		int by = Native_True(usr);
@@ -1098,11 +1100,11 @@ static byte Pk_BrowseItemPos(byte join) {
 	/* the headless instance and a watcher have no startup player: every parking gets its box, no ship of the player;
 	 * not in the original: the coop story's instance has the party's ship and Sputnik as single player has them, at
 	 * the parking nearest to where single player starts (include/scrap/coop.h) */
-	byte none = (g_Instance || g_Watch) && !join;
+	byte none = (Net_Side() == NET_INSTANCE || Net_Side() == NET_CLIENT) && !join;
 	vec3_t start;
 	float yaw;
 	/* before the search of the parkings: the start's search of its spawn dummy would take its place */
-	byte coop = g_Instance && !join && Coop_StartPos(&start, &yaw);
+	byte coop = Net_Side() == NET_INSTANCE && !join && Coop_StartPos(&start, &yaw);
 	if (!Mode_DummyStartSeam("DM_Parking*", 1) || !Mode_UsrHandle(usr)) {
 		return Mode_Done(&t, 0);
 	}
@@ -1640,7 +1642,7 @@ static byte Pk_InitN(void) {
 	}
 	/* a watcher (include/scrap/replicate.h): the boxes, links and parking areas to see; the parked ships, the plate and
 	 * the player's start are the instance's, so are the uses of the boxes and links (their OnTake off here) */
-	if (g_Watch) {
+	if (Net_Side() == NET_CLIENT) {
 		return Mode_Done(&t, Pk_G("PR_Lst", x) && PORT_CALL(Scrap, CreateEntityList, NULL, "v", x) &&
 			PORT_OWN(Parking, BrowseItemPos, NULL, "") && PORT_OWN(Parking, BrowseSwitchLevel, NULL, "") &&
 			PORT_OWN(Parking, BrowseParkingAreas, NULL, "") && Pk_WatchInert());

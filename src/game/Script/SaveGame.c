@@ -26,6 +26,7 @@
 #include "scrap/console.h"
 #include "scrap/coop.h"
 #include "scrap/filepak.h"
+#include "scrap/game.h"
 #include "scrap/nativeobj.h"
 #include "scrap/players.h"
 #include "scrap/scrap.h"
@@ -265,7 +266,7 @@ static byte SG_QLoad(const nativeVal_t *map, const nativeVal_t *useTime) {
 	static const char *const credits[] = { "LEVELS/MENU", "LEVELS/ORBIT", "LEVELS/FAKE", "LEVELS/JUNKYARD", NULL };
 	/* an instance keeps its level and the save variables of the world (include/scrap/travel.h); in coop the travel of
 	 * the player of the mission (include/scrap/coop.h) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		const char *m = Native_Text(map);
 		if (m && Travel_QLoad(m)) {
 			return 1;

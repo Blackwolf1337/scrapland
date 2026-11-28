@@ -1,5 +1,5 @@
 /*
- * The flows of the scripts a -mp2 client starts for the eye, see include/scrap/play.h (PlayFlow_). Not in the
+ * The flows of the scripts a client starts for the eye, see include/scrap/play.h (PlayFlow_). Not in the
  * original.
  *
  * Possession, the conversor, an elevator and the metro start in scripts only the server runs. The press that starts

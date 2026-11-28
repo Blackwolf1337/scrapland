@@ -44,7 +44,7 @@ static void ChType_FXPoliceSteal(cAbstractFile *params) {
 	cAbstractFile_ReadString(params, b, 0x80);
 	cEntity *attacker = World_FindEntity(a);
 	cEntity *attacked = Pres_EventEnt(b);
-	/* a -mp2 client plays the event on a replica: one it does not have is counted, not the end (pres.h) */
+	/* a client plays the event on a replica: one it does not have is counted, not the end (pres.h) */
 	if ((!attacked || !Entity_IsType(attacked, TYEN_WALKCHAR)) && Pres_ClientMissing("FXPoliceSteal", b)) {
 		return;
 	}
@@ -77,9 +77,9 @@ static void FX_PoliceStealRun(cEntity *attacker, cEntity *attacked) {
 	}
 }
 
-/* a -mp2 instance sends it to the players near and runs it inside the record (include/scrap/pres.h) */
+/* an instance sends it to the players near and runs it inside the record (include/scrap/pres.h) */
 void FX_PoliceSteal(cEntity *attacker, cEntity *attacked) {
-	if (g_Mp2 && attacker && attacked) {
+	if (attacker && attacked) {
 		Pres_FxEnt(PRES_FX_POLICESTEAL, attacker->name, attacked->name, 0.0f, 0, NULL);
 	}
 	g_PresIn++;

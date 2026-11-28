@@ -60,9 +60,6 @@ AICtrl_SendSentinelToNPC	NEAREST	a sentinel goes to an NPC while the alarm of th
 ChType_PoliceEndActionMoney	NEAREST	a police character's action event on the alarm of the player near it
 Veh_Taunt	NEAREST	a ship's taunt for the player near it
 Coop_StandIn	ANY	is any player there for the coop level start
-Cp_HangarBack	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
-Cp_ClientMenu	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
-Cp_ClientHangarBack	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Fr_AddMoney	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Fr_Arrest	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Fr_Crimes	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
@@ -72,9 +69,6 @@ Play_OwnStatus	NEAREST	acts for a player in its context; in the world's context 
 Rep_CallShip	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Rep_Death	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Rep_Hello	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
-Sputniks_Message	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
-Sputniks_ClientMessage	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
-Sputniks_ClientDone	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Travel_Joined	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 ChType_Steal	NEAREST	an NPC, entity or logic acts on the money or alarm of the player near it
 ChType_BettyKill	NEAREST	an NPC, entity or logic acts on the money or alarm of the player near it

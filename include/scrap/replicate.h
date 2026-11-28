@@ -34,16 +34,6 @@
 
 #define REP_CH_RELIABLE 0
 #define REP_CH_UNRELIABLE 2
-/* instance -> client, reliable: the level's things the instance made at its start (items, machines, doors, places;
- * not replicated otherwise) once the client's level runs, so it can make the ones its own start did not; then their
- * changes. REP_MSG_STATICS: u8 count, per record name, class, model, action class (strings), position (QPos, signed
- * varints), angles (QAng, u16 each), u8 active. REP_MSG_STATICSET: u8 count, per record name, u8 REP_STATIC_* */
-#define REP_MSG_STATICS 'Z'
-#define REP_RECORD_NAME 64			/* the names in them, with the end */
-#define REP_MSG_STATICSET 'X'
-#define REP_STATIC_OFF 0
-#define REP_STATIC_ON 1
-#define REP_STATIC_GONE 2
 /* the flags of the welcome (NetRep_WriteWelcome): the world has none of the single player setup (the PvP modes) */
 #define REP_WELCOME_ARENA 0x01
 
@@ -61,17 +51,12 @@ void Rep_Tick(Net2Host *host, uint64_t tick);
 /* the status lines: per watcher bytes per second, snapshot sizes, records, interest; time spent */
 void Rep_Status(double secs);
 void Rep_Close(void);
-/* the level of the instance has started (its first pass): the items it made then are every game's, the ones made
- * later are replicated (NETREP_ITEM) */
-void Rep_Open(void);
 /* the solo instance (-solo, include/scrap/inputtape.h): its one player, without a connection (conn -1), its input
  * from the input tape */
 void Rep_SoloJoin(void);
 /* player i's parked own ship old in place of the ship of its state (Travel_OwnShip: the ship its hangar flies now,
  * include/scrap/sputniks.h): the new one, NULL */
 struct cEntity *Rep_ReplaceShip(int i, struct cEntity *old);
-/* the replication slot of e (the clients' Watch_SlotEntity), -1 when it is not replicated now */
-int Rep_EntitySlot(struct cEntity *e);
 /* the players of the instance for the travel (include/scrap/travel.h): the connection of player i (-1), the player
  * of a connection (-1), player i back at the players' spawn ring */
 int Rep_PlayerConn(int i);
@@ -82,7 +67,7 @@ byte Rep_PlayerDead(int i);
 int Rep_ConnPlayer(int conn);
 void Rep_Respawn(int i);
 /* player i's character was put somewhere else (the test line goto, coop's placements): a drop from there is no fall
- * from its spawn point (REP_SPAWN_FALL); a -mp2 client takes it as a jump of its prediction */
+ * from its spawn point (REP_SPAWN_FALL); a client takes it as a jump of its prediction */
 void Rep_Placed(int i);
 /* player i's entity gone without a death (a ship of the PvP modes is deleted, include/scrap/arena.h): no new one
  * before the mode or the respawn time gives it */
@@ -97,13 +82,6 @@ void Rep_Rebody(int i, const vec3_t *pos, float yaw);
 const char *Rep_EnterName(void);
 /* the replication slot of an entity of the last snapshot, -1 */
 int Rep_SlotOf(const struct cEntity *e);
-/* the pieces of the first replication the v2 (include/scrap/repent.h) uses: the look string and the state of an entity
- * of a first replication kind, the index + 1 of an action in its class (0 none), the time of an entity's sample after
- * the tick (the end of its slot) */
-void Rep_LookOf(struct cEntity *e, int kind, char *out, int size);
-void Rep_StateOf(struct cEntity *e, int kind, NetRepState *s);
-uint16_t Rep_ActIndex(const cActClass *cls, const cAction *a);
-float Rep_SampleDtOf(struct cEntity *e);
 /* a free place for a character around at (the place k of the rings around it on, 0 at itself): 1 with *out */
 byte Rep_FreeSpot(const vec3_t *at, int first, vec3_t *out);
 /* tests: the switch of player i (call 0: into the nearest parked ship or out of its ship; 2: into its own ship, see
@@ -111,8 +89,6 @@ byte Rep_FreeSpot(const vec3_t *at, int first, vec3_t *out);
 void Rep_TestSwitch(int i, byte call);
 
 /* ---- watcher (Watch.c) ---- */
-
-extern byte g_Watch;
 
 /* -watch and -watchrate of the command line; 1 when param is one of them */
 byte Watch_ParseParam(const char *param, const char *ext);
@@ -123,13 +99,10 @@ void Watch_PreFrame(void);
 void Watch_FrameInput(void);
 void Watch_PostFrame(void);
 void Watch_Close(void);
-/* an entity of a look string (S|model|pilot|motor 0..3|class or C|class) at the position of st: a proxy, or the
- * player's own entity (include/scrap/play.h) */
-struct cEntity *Watch_Build(const char *name, int kind, const char *look, const NetRepState *st, byte proxy);
 /* the proxies at server time t for the own prediction of a tick (the players', and those of also within
  * WATCH_AHEAD_RADIUS of the own entity), then back where they are drawn */
-#define WATCH_AT_CHARS 1			/* the other characters (and the objects of -mp2) */
-#define WATCH_AT_SHIPS 2			/* the ships of no player (-mp2: the fights collide with them where they are then) */
+#define WATCH_AT_CHARS 1			/* the other characters (and the objects) */
+#define WATCH_AT_SHIPS 2			/* the ships of no player (the fights collide with them where they are then) */
 void Watch_ProxiesAt(double t, int also);
 void Watch_ProxiesBack(void);
 /* the client's own entity of a slot it no longer drives becomes the proxy of that slot (a dead player's wreck stays
@@ -139,16 +112,14 @@ void Watch_Adopt(int slot, struct cEntity *e, int kind);
 byte Watch_IsPlayer(struct cEntity *e);
 /* the entity of a replication slot (the own entity or a proxy), NULL */
 struct cEntity *Watch_SlotEntity(int slot);
-/* the replication v2 (include/scrap/repent.h): the newest state, kind, look and tick of a slot (NULL without); a
- * replica made for a slot becomes its proxy with st as its first sample; the proxy of a slot freed; the model file
- * (or its .sm3) is there */
+/* the replication (include/scrap/repent.h): the newest state, kind, look and tick of a slot (NULL without); a replica
+ * made for a slot becomes its proxy with st as its first sample; the proxy of a slot freed */
 const NetRepState *Watch_SlotState(int slot, int *kind, const char **look, uint32_t *tick);
 void Watch_Attach(int slot, struct cEntity *e, int kind, uint32_t tick, const NetRepState *st);
 void Watch_FreeSlot(int slot);
-/* -mp2: a ship kept a moment after its slot left the snapshot (for the late records of its death) goes now: a new
+/* a ship kept a moment after its slot left the snapshot (for the late records of its death) goes now: a new
  * replica of its name is made */
 void Watch_GoneRelease(const char *name);
-byte Watch_ModelExists(const char *path);
 /* a message to the instance on the reliable channel while the level runs: 1 sent */
 byte Watch_SendReliable(const uint8_t *data, int size);
 /* the clock of the server (include/scrap/netrep.h, NetRepClock) runs; the time (s) of the tick an input of now is

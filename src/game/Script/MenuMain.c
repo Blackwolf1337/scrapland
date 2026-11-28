@@ -198,7 +198,7 @@ static void Main_MainMenu(int id, const char *control) {
 
 /* the menu during a game: the mode and the time speed are kept, the menu set active, the time stopped offline */
 static void Main_InitMenuSys(double timeSpeed) {
-	/* not in the original: a -mp2 instance opens no menu, the interface runs on its player's client
+	/* not in the original: an instance opens no menu, the interface runs on its player's client
 	 * (include/scrap/uichan.h) */
 	if (Ui_Instance()) {
 		return;
@@ -288,7 +288,7 @@ static void Main_BackToGame(int id) {
 
 /* DrawScorer(id, mode): the scorer of a ship, of the character, or of a movie */
 static void Main_DrawScorer(int id, const char *mode) {
-	/* not in the original: a -mp2 player's client builds that HUD's skeleton itself (include/scrap/pres.h) */
+	/* not in the original: a player's client builds that HUD's skeleton itself (include/scrap/pres.h) */
 	if (!id) {
 		Pres_HudMode(mode);
 	}
@@ -301,7 +301,7 @@ static void Main_DrawScorer(int id, const char *mode) {
 	} else if (!strcmp(mode, "Inactive")) {
 		Main_MovieScorer(id);
 	}
-	/* not in the original: on a -mp2 coop instance the world's HUD is the party's, so its redraw (a mission's scorer
+	/* not in the original: on a coop instance the world's HUD is the party's, so its redraw (a mission's scorer
 	 * gone: DistractHumphrey's StopMission in a ship's death callback) redraws each member's HUD model too, as its ship
 	 * or its character has it (not while a scene or a menu holds it); else a timer of the old one there runs on and
 	 * fires (TimeExpired of a stopped round) */

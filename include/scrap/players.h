@@ -78,8 +78,6 @@ typedef struct cPlayer {
 									   admission until it leaves */
 } cPlayer;
 
-/* the instance's table is in use (the headless instance) */
-byte Players_Net(void);
 /* the entity of player i (the instance's players, else the owner slots 0..3), NULL */
 struct cEntity *Players_Get(int i);
 /* the player of the entity, -1 for an entity of no player */
@@ -131,7 +129,7 @@ int Players_EnterEntityAt(struct cEntity *e, const char *site);
 void Players_SetMachine(int i, struct cEntity *e);
 /* the player that uses the machine e, -1 */
 int Players_OfMachine(const struct cEntity *e);
-/* the entities of one player's free activity on a -mp2 sandbox or freeroam instance (stage 6c): a race's rivals,
+/* the entities of one player's free activity on a sandbox or freeroam instance (stage 6c): a race's rivals,
  * checkpoints, count down and camera, a combat's foes. Their updates, takes, deaths and hits run in their player's
  * context; another player neither takes nor hurts them and they never hurt another player (Players_MayHurt); the
  * ones without life are shown to their player alone (include/scrap/repent.h). Players_OwnNew makes e the current

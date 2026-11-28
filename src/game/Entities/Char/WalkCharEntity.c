@@ -7,6 +7,7 @@
 #include "scrap/arrowindicator.h"
 #include "scrap/embeddedfxchar.h"
 #include "scrap/fxelements.h"
+#include "scrap/game.h"
 #include "scrap/missileentity.h"
 #include "scrap/players.h"
 #include "scrap/pres.h"
@@ -229,9 +230,9 @@ static void cWalkCharEntity_UpdateModel(cEntity *self) {
 	cWalkCharEntity *w = WChar(self);
 	cObjEntity *o = &w->wl.obj;
 
-	/* not in the original: a -mp2 client's replica of a character whose class has no model here (GDB: a member as a
+	/* not in the original: a client's replica of a character whose class has no model here (GDB: a member as a
 	 * bishop, the coop stand-in) */
-	if (g_Mp2 && !o->model.Model) {
+	if (o->replica && !o->model.Model) {
 		return;
 	}
 	vec3_t ang = o->renderAng;
@@ -1128,7 +1129,7 @@ static void cWalkCharEntity_UnlinkListen(cEntity *self) {
 	w->abortTime = 0.0f;
 }
 
-/* the game's random; ScrapC: the draw of a -mp2 player's step, the same on its server and client (play.h) */
+/* the game's random; ScrapC: the draw of a player's step, the same on its server and client (play.h) */
 static inline int WCE_Rand(cWalkCharEntity *w) {
 	int r;
 	return NetPl_StepRand(&w->wl.obj.base, &r) ? r : crt_rand();
@@ -1351,9 +1352,9 @@ static void cWalkCharEntity_SetEnergyUsed(cEntity *self, float used) {
 }
 
 static void cWalkCharEntity_SetEmbeddedFX(cEntity *self, const char *fxType) {
-	/* a named effect (not the model's own, which every side sets with the class) goes to the players of a -mp2
+	/* a named effect (not the model's own, which every side sets with the class) goes to the players of a
 	 * instance (include/scrap/pres.h) */
-	if (g_Mp2 && fxType && !strchr(fxType, '.')) {
+	if (fxType && !strchr(fxType, '.')) {
 		Pres_FxEnt(PRES_FX_EMBEDDED, self->name, fxType, 0.0f, 0, NULL);
 	}
 	g_PresIn++;
@@ -1468,7 +1469,7 @@ static void cWalkCharEntity_SetUsrControl(cEntity *self, int slot) {
 		if ((uint32_t)old <= 3 && cWorld_GetUsrEntity(g_pWorld, old) == self) {
 			g_pWorld->owners[old] = NULL;
 			ArrowIndicator_ClearSel();
-		} else if (Players_Net() && old >= PLAYERS_NET_SLOT && Players_Get(old - PLAYERS_NET_SLOT) == self) {
+		} else if (Net_Side() == NET_INSTANCE && old >= PLAYERS_NET_SLOT && Players_Get(old - PLAYERS_NET_SLOT) == self) {
 			Players_SetOwner(old, NULL);
 		}
 	} else {

@@ -223,11 +223,9 @@ static void FX_BishopRayRun(cEntity *v, cEntity *target, const vec3_t *hit) {
 	}
 }
 
-/* the ray sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the ray sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_BishopRay(cEntity *v, cEntity *target, const vec3_t *hit) {
-	if (g_Mp2) {
-		Pres_FxEnt(PRES_FX_BISHOPRAY, v->name, target ? target->name : "", 0.0f, 0, hit);
-	}
+	Pres_FxEnt(PRES_FX_BISHOPRAY, v->name, target ? target->name : "", 0.0f, 0, hit);
 	g_PresIn++;
 	FX_BishopRayRun(v, target, hit);
 	g_PresIn--;
@@ -241,7 +239,7 @@ static void ChType_FXBishopSellLife(cAbstractFile *params) {
 	cAbstractFile_ReadString(params, b, 0x80);
 	cEntity *attacker = World_FindEntity(a);
 	cEntity *attacked = Pres_EventEnt(b);
-	/* a -mp2 client plays the event on a replica: one it does not have is counted, not the end (pres.h) */
+	/* a client plays the event on a replica: one it does not have is counted, not the end (pres.h) */
 	if ((!attacked || !Entity_IsType(attacked, TYEN_WITH_LIFE)) && Pres_ClientMissing("FXBishopSellLife", b)) {
 		return;
 	}
@@ -265,9 +263,9 @@ static void FX_BishopSellLifeRun(cEntity *attacker, cEntity *attacked) {
 	}
 }
 
-/* the effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_BishopSellLife(cEntity *attacker, cEntity *attacked) {
-	if (g_Mp2 && attacked) {
+	if (attacked) {
 		Pres_FxEnt(PRES_FX_SELLLIFE, attacker ? attacker->name : "", attacked->name, 0.0f, 0, NULL);
 	}
 	g_PresIn++;

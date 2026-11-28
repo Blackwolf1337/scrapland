@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "scrap/chartype.h"
+#include "scrap/game.h"
 #include "scrap/scrapcollision.h"
 #include "scrap/scrapmodel.h"
 #include "scrap/viewers.h"
@@ -269,7 +270,7 @@ static void AICtrl_Think(void *ctrl) {
 
 	self->level = -1;
 	Players_LevelReset(PLAYERS_LV_AI);
-	if (Players_Net()) {
+	if (Net_Side() == NET_INSTANCE) {
 		for (int i = 0; i < PLAYERS_MAX; i++) {
 			if (Players_Get(i)) {
 				int was = Players_Enter(i);
@@ -590,7 +591,7 @@ void AICtrl_Update(void *ctrl, float dt) {
 	self->timer = 0.0f;
 	AICtrl_Think(self);
 	/* the instance: no fights while some player is wanted */
-	if (!(Players_Net() ? Players_SomeWanted() : Players_CurAlarm()->on)) {
+	if (!(Net_Side() == NET_INSTANCE ? Players_SomeWanted() : Players_CurAlarm()->on)) {
 		float r = (float)(Weap_Rand01() * 99.0 + 1.0);
 		if ((float)g_PoliceLogicBelligerant > r) {
 			AICtrl_Belligerant(self);

@@ -21,17 +21,16 @@ did not run.
 
   parity.py [--levels DownTown,Outskirts,MCA:dm,...] [--port 29940] [--build build-linux64] [--out DIR]
             [--scratch DIR] [--points 4] [--radius 30000] [--settle 25] [--settle-point 12] [--no-join] [--no-shots]
-            [--mp2] [--inst-lines "faction 0 set Police;..."]
+            [--inst-lines "faction 0 set Police;..."]
 
 --inst-lines: test lines for the level's instance after the join, before the route (the host's player is player 0,
 the joined one player 1), for a faction member in view of the joined client.
 
---mp2: the replication v2 (-mp2 for the host, its instance and the joined client, include/scrap/repent.h); at the
-end of each level's route also the mirror diff (mirror.py: the declared state of every replicated entity, instance
+At the end of each level's route also the mirror diff (mirror.py: the declared state of every replicated entity, instance
 against the joined client) and the positional sound census (census.py, joined client against single player and the
 instance) at the last point, as the columns mirror and census. The moment of a point is the server's then (stage
 4.2): single player runs its own simulation, so its traffic, police and NPCs near a point, its fights and passing
-ships are of its own moment. With --mp2 the kinds of the moment (LOOSE) are compared against the instance's count
+ships are of its own moment. The kinds of the moment (LOOSE) are compared against the instance's count
 (within four fifths of the radius: a ship at the edge moves out by the time a client is asked) and the other kinds against the smaller of single player's and the instance's (the free world leaves the story's
 things of a place out on purpose), a sound single player plays counts when the instance played it near a player (census
 snd.near; its sources near the point are the census column's), a particle system when the instance dropped it near a
@@ -591,13 +590,12 @@ def run_level(a, spec, routes=None):
     mode = mode or 'freeroam'
     port = a.port
     res = {'level': level, 'mode': mode, 'tag': tag_of(spec), 'radius': a.radius, 'points': [], 'mp2': a.mp2}
-    v2 = ['-mp2'] if a.mp2 else []
-    hargs = ['-host:' + level, '-port:%d' % port, '-mode:' + mode, '-name:Host'] + v2
+    hargs = ['-host:' + level, '-port:%d' % port, '-mode:' + mode, '-name:Host']
     if mode != 'freeroam':
         hargs.append('-maps:' + level)
     host = Game(a, 'ph', hargs, a.env)
     sp = Game(a, 'ps', ['-imap:Levels/' + level])
-    join = Game(a, 'pj', ['-join:127.0.0.1', '-port:%d' % port, '-name:Join'] + v2, a.env) if a.join else None
+    join = Game(a, 'pj', ['-join:127.0.0.1', '-port:%d' % port, '-name:Join'], a.env) if a.join else None
     games = [g for g in (host, sp, join) if g]
     try:
         host.start()
@@ -664,7 +662,7 @@ def run_level(a, spec, routes=None):
                 return parse_ents(host.ask('entinfo %.0f %.0f %.0f %.0f' % (pos[0], pos[1], pos[2], a.radius * 1.2),
                                            inst=level, timeout=30))
             iel_now = inst_now()
-            # the moving things of the moment within four fifths of the radius (-mp2: a ship at the edge may be out
+            # the moving things of the moment within four fifths of the radius (a ship at the edge may be out
             # of a client's count by the time it is asked)
             pt['instance'] = {'kinds': count(iel_now, pos, a.radius), 'kinds_inner': count(iel_now, pos, a.radius * 0.8)}
             sides = [('sp', sp, None), ('host', host, inst_now)] + ([('join', join, inst_now)] if join else [])
@@ -696,7 +694,7 @@ def run_level(a, spec, routes=None):
 
 
 def instance_evidence(host, level, pos, radius):
-    """-mp2: what the instance had near the point, the measure of the moment for the clients (single player's moment
+    """what the instance had near the point, the measure of the moment for the clients (single player's moment
     is its own simulation's): the sound names of the entity sound items and positional sets within radius (`sounds
     src`), and the sounds and debris systems it played or dropped near a player since the route began (the census keys
     snd.near and debris.near of its audit, include/scrap/pres.h)"""
@@ -720,7 +718,7 @@ def instance_evidence(host, level, pos, radius):
 
 
 def mirror_census(a, tag, level, host, sp, join):
-    """the -mp2 checks at the route's last point: mirror.py (instance against the joined client) and census.py (the
+    """the checks at the route's last point: mirror.py (instance against the joined client) and census.py (the
     joined client's sound sources against single player and the instance); their JSON next to the level's"""
     out = {}
     for name, cmd in (('mirror', ['mirror.py', '--game', join.dir, '--instance', host.dir, '--level', level]),
@@ -793,19 +791,19 @@ def gaps(res):
         loose = any(k.startswith(x) for x in LOOSE)
         worst = min(cnt) if cnt else 0
         if res.get('mp2') and loose:
-            # -mp2: every kind of the moment, the traffic, the police, the NPCs, against the server the clients
+            # every kind of the moment, the traffic, the police, the NPCs, against the server the clients
             # replicate (what it has well inside the radius)
             a_sp = inner.get(k, {}).get('active', 0)
         elif k in TIMED:
             # what the instance has there now; single player's count is of its own moment
             a_sp = ik.get(k, {}).get('active', 0)
         elif res.get('mp2') and k.startswith('ship '):
-            # -mp2: a flying ship is counted at the client's own moment: against what the instance has well inside the
+            # a flying ship is counted at the client's own moment: against what the instance has well inside the
             # radius (a mercenary friend of MercFriends at the radius' edge, the ships of a CTF deal, were gaps at one
             # moment and none at the next)
             a_sp = min(a_sp, inner.get(k, {}).get('active', 0))
         elif res.get('mp2'):
-            # -mp2: what the free world leaves out on purpose (the story's things of a place, data/places/places.def)
+            # what the free world leaves out on purpose (the story's things of a place, data/places/places.def)
             # the instance has none of either: the clients replicate the server
             a_sp = min(a_sp, ik.get(k, {}).get('active', 0))
         if loose:
@@ -867,7 +865,7 @@ def sound_gaps(res):
 
 
 def mp2_sound_due(res, k):
-    """-mp2: a sound single player plays that a client must play too: a sample the instance played near a player
+    """a sound single player plays that a client must play too: a sample the instance played near a player
     (census snd.near, instance_evidence; an entity's loop starts by the listener's distance, so a source near the
     point alone is no proof: the census column compares the sources); a positional set is the census column's (the
     sources of the client against the instance and single player; which sets play is the listener's place)"""
@@ -879,7 +877,7 @@ def mp2_sound_due(res, k):
 
 
 def moment(res):
-    """-mp2: the names of single player's moment a point leaves out (no source or play on the instance near the
+    """the names of single player's moment a point leaves out (no source or play on the instance near the
     players): sounds, particle systems"""
     if not res.get('mp2'):
         return []
@@ -914,11 +912,11 @@ def lacks(res, key):
     single player (the most over the samples), only the steady ones of single player (seen in at least half of the
     samples: the icons of passing traffic and the effects of a fight come and go): [(name, [sp, host, join])]"""
     if res.get('mp2') and key == 'radar':
-        # -mp2: the icons are the replicas' (RadarShow, the arrow and its view cone are fields of the mirror column);
+        # the icons are the replicas' (RadarShow, the arrow and its view cone are fields of the mirror column);
         # an icon single player shows for a thing the server has not, or of its moment, is no client's gap
         return []
     seen = res.get('sp', {}).get(key + '_seen')
-    # -mp2: a particle system of single player's moment (a fight, a passing ship) is due on the clients when the
+    # a particle system of single player's moment (a fight, a passing ship) is due on the clients when the
     # instance dropped it near a player (instance_evidence)
     due = set(res.get('instance', {}).get('debris_near', [])) if res.get('mp2') and key == 'fx' else None
     return [(k, v) for k, v in hist_gaps(res, key) if len(v) > 1 and v[0] > 0 and min(v[1:]) < v[0] * 0.5 and
@@ -928,7 +926,7 @@ def lacks(res, key):
 def hud_lacks(res):
     sp = set(res.get('sp', {}).get('hud', []))
     if res.get('mp2'):
-        # -mp2: the HUD items of the world's scorer of the instance (the story's items of single player that the free
+        # the HUD items of the world's scorer of the instance (the story's items of single player that the free
         # world has not are no client's gap; a player's own HUD is the client's own code)
         sp &= set(res.get('instance', {}).get('hud', [])) | set(res.get('host', {}).get('hud', []))
     out = set()
@@ -953,7 +951,7 @@ def summary(res):
            'audit': audit_total(res.get('audit')), 'secs': res.get('secs'),
            'audit_totals': (res.get('audit') or {}).get('totals') if isinstance(res.get('audit'), dict) else None,
            'mirror': mirror_total(res), 'census': census_total(res), 'mp2': bool(res.get('mp2')),
-           # -mp2: the instance's calls without a route, the joined client's sounds played twice and records whose
+           # the instance's calls without a route, the joined client's sounds played twice and records whose
            # entity it lacked (include/scrap/pres.h)
            'pres': None if res.get('jaudit') is None and res.get('audit') is None else
            (pres_keys(res.get('audit'), ('pres.unforwarded',)), pres_keys(res.get('jaudit'), ('pres.double',)),
@@ -982,7 +980,7 @@ SUMMARY_COLS = ('entity', 'radar', 'hud', 'sound', 'fx')
 
 
 def gap_total(s):
-    """the gaps of a level summary: its columns, with -mp2 also the mirror differences and the census gaps"""
+    """the gaps of a level summary: its columns, also the mirror differences and the census gaps"""
     return sum(s[c] for c in SUMMARY_COLS) + sum(s.get(k) or 0 for k in ('mirror', 'census'))
 
 
@@ -1051,7 +1049,7 @@ def point_lines(res):
         lines += ['- %s: %s' % (k, ', '.join(str(x) for x in v)) for k, v in sg]
     mo = moment(res)
     if mo:
-        lines += ['', '-mp2, single player\'s moment (no source or play of the instance near the players, not counted): ' +
+        lines += ['', 'single player\'s moment (no source or play of the instance near the players, not counted): ' +
                   ', '.join(mo)]
     for key, title in (('radar', 'Radar icons'), ('hud', 'HUD items'), ('sounds', 'Sounds playing'),
                        ('fx', 'Particle systems drawn')):
@@ -1141,10 +1139,10 @@ def main():
                     '(the host is player 0, the joined client player 1: "faction 0 set Police;faction 0 ship")')
     ap.add_argument('--no-join', dest='join', action='store_false')
     ap.add_argument('--no-shots', dest='shots', action='store_false')
-    ap.add_argument('--mp2', action='store_true', help='the replication v2 (-mp2 for the host, its instance and the '
-                    'joined client, include/scrap/repent.h), with the mirror diff and the sound census')
+    ap.add_argument('--mp2', action='store_true', help='ignored: the second replication is the only path since stage 10 (kept for old command lines)')
     ap.add_argument('--report-only', action='store_true', help='the report of the JSON files in --out')
     a = ap.parse_args()
+    a.mp2 = True
     a.build = os.path.abspath(a.build)
     a.env = {}
     os.makedirs(a.out, exist_ok=True)

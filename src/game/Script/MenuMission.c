@@ -432,7 +432,7 @@ static byte Menu_EnterMissionInfo_E(const nativeVal_t *a, int n, nativeVal_t *ou
 	if (!Mode_Parse(a, n, "i", &id)) {
 		return 0;
 	}
-	/* not in the original: a -mp2 client asks the instance for the story's values the pages show, they open when they
+	/* not in the original: a client asks the instance for the story's values the pages show, they open when they
 	 * come (include/scrap/uichan.h) */
 	if (Ui_ClientAsk(UI_K_MISSION)) {
 		return 1;

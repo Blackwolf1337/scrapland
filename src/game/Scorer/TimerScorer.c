@@ -146,7 +146,7 @@ void cTimerScorer_Tick(cScorerItem *base) {
 	if (base->vftable != CTIMERSCORER_VFTABLE || base->delMe) {
 		return;
 	}
-	/* not in the original: a -mp2 instance ticks the world's scorer and the HUD model of each player (include/scrap/
+	/* not in the original: an instance ticks the world's scorer and the HUD model of each player (include/scrap/
 	 * pres.h), all with the same timer item; its engine variable counts down and expires once a frame */
 	if (g_PresHud && self->type >= 0 && self->type < TIMER_TYPES) {
 		static float s_tickAt[TIMER_TYPES] = { -1.0f, -1.0f, -1.0f, -1.0f };

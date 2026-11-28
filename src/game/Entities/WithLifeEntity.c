@@ -11,6 +11,7 @@
 #include "scrap/embeddedfxchar.h"
 #include "scrap/fxscene.h"
 #include "scrap/fxvehicle.h"
+#include "scrap/game.h"
 #include "scrap/mathlib.h"
 #include "scrap/missileentity.h"
 #include "scrap/net.h"
@@ -421,7 +422,7 @@ static void WL_RunFunc(cEntity *self, cPy_Function *own, size_t listOff, const i
 
 	/* the instance: the scripts' player is the attacker when it is a player, else the entity when it is one; an
 	 * entity of a player's activity is that player's whoever hit it (Players_OwnNew) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		cEntity *by = w->attack.hitBy.target ? World_FindEntity(Nto1Node_TargetName(&w->attack.hitBy)) : NULL;
 		was = Players_EnterEntity(Players_Is(by) && Players_OfOwned(self) < 0 ? by : self);
 		Faction_Crime(self, by, damage == NULL);
@@ -501,8 +502,8 @@ void cWithLifeEntity_SetActCtrl(cEntity *self, const char *cls) {
 	cActClass *c = cActClassList_Get(g_pActClassList, cls);
 	if (!c) {
 		Con_Warnf(WL_NOCTRL_WARN, cls);
-		/* not in the original: a class a -mp2 client's level start did not define (include/scrap/repent.h) */
-		if (g_Mp2 && (Obj(self)->replica || ReplicaEnt_Busy())) {
+		/* not in the original: a class a client's level start did not define (include/scrap/repent.h) */
+		if (Obj(self)->replica || ReplicaEnt_Busy()) {
 			NetAudit_Name(NA_CREATE, "client.noclass:", cls);
 		}
 	} else {
@@ -513,10 +514,10 @@ void cWithLifeEntity_SetActCtrl(cEntity *self, const char *cls) {
 	if (w->actCtrl && !Entity_IsType(self, TYEN_CAR)) {
 		cPrimitive_SetSize(&w->prim, w->actCtrl->cls->vRadius);
 	}
-	/* not in the original: a -mp2 client (include/scrap/repent.h) runs no simulation script for a replica or for the
+	/* not in the original: a client (include/scrap/repent.h) runs no simulation script for a replica or for the
 	 * class the replication gives its own entity; the server ran the class's OnCreate and the entity's journal
 	 * carries what it set */
-	if (created && !(g_Mp2 && (Obj(self)->replica || ReplicaEnt_Busy()))) {
+	if (created && !Obj(self)->replica && !ReplicaEnt_Busy()) {
 		cPy_Function_AddParamS(&w->actCtrl->cls->onCreate, self->name);
 		cPy_Function_Execute(&w->actCtrl->cls->onCreate, 0);
 	}
@@ -582,7 +583,7 @@ void cWithLifeEntity_Update(cEntity *self) {
 		} else {
 			cActCtrl_Present(w->actCtrl, dt);
 		}
-	} else if (w->obj.netStep && g_Instance) {
+	} else if (w->obj.netStep && Net_Side() == NET_INSTANCE) {
 		/* not in the original: the server steps a player's entity here, where single player steps its player
 		 * (include/scrap/play.h) */
 		Rep_OwnFrame(self, dt);
@@ -622,7 +623,7 @@ byte cWithLifeEntity_VarS(cEntity *self, const char *name, char **s, int set) {
 		if ((byte)set) {
 			WithLife_SetActCtrl(self, *s);
 			/* not in the original: a coop member's class (include/scrap/coop.h) */
-			if (g_Instance) {
+			if (Net_Side() == NET_INSTANCE) {
 				Coop_ActCtrlSet(self);
 			}
 		} else {

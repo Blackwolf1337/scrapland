@@ -16,6 +16,7 @@
 #include "scrap/d3d8.h"
 #include "scrap/e3dutil.h"
 #include "scrap/filesys.h"
+#include "scrap/game.h"
 #include "scrap/mathlib.h"
 #include "scrap/misc.h"
 #include "scrap/rdev.h"
@@ -429,7 +430,7 @@ static int Video_PlayPath(const char *name, const char *dir, byte warn) {
 		}
 	}
 	/* the headless instance and player have nothing to show a video on: played to the end at once */
-	if (g_Instance || g_HeadlessPlay) {
+	if (Net_Side() == NET_INSTANCE || g_HeadlessPlay) {
 		return 1;
 	}
 	E3D_LogPrint((&g_FileLog), "VIDEO: %s", path);

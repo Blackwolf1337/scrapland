@@ -13,9 +13,8 @@
  * it on top of the sum, so two instances counting at once lose nothing. A few variables are a player's, not the
  * story's (where it is: Map, Spawn, ComeFrom, PrevMap; Char, AcBatteries, Money, Alarm, GameplayTime): they stay out.
  *
- * "The player" of a mission is the member that triggered it: the binding of the players (include/scrap/players.h)
- * runs the use of a mission entity, a scene and its callbacks in that member's context, so the items the scripts give
- * to "the player" go to it. In coop every use arrow of an entity (keypads, characters to talk to) runs on the
+ * "The player" of a mission is the member that triggered it: the use of a mission entity, a scene and its callbacks
+ * run in that member's context (include/scrap/players.h), so the items the scripts give to "the player" go to it. In coop every use arrow of an entity (keypads, characters to talk to) runs on the
  * instance, not only the doors (Coop_UseAny).
  *
  * Mission level changes (SaveGame.QLoad and StartGame on an instance, Coop_QLoad) are travel through the coordinator
@@ -30,35 +29,14 @@
  * the city (COORD_COOP_AFTER). The same level again (SaveGame.Restart of a super deal) starts the instance again for
  * its members: they travel to its new start (COORD_MSG_RESET).
  *
- * Cutscenes: a scene of the scripts (Scene.Play) whose table of lines (the "Scene.Load|<class>" call table of the
- * level, Mode_Calls, or the level data section that loaded it) was seen plays on every client in the instance: the instance sends the table and the class
- * (COOP_Y_SCENE), the client runs the table and Scene.Play itself (the actors, the camera, the subtitles and voices
- * of the scene; no callback of the scripts), and ends it with the instance's end (COOP_Y_SCENEEND). The members in
- * other instances get a notice through the coordinator. Outside such a scene the speech texts of the scripts go to
- * the client of the current player (the speaker of a conversation), their voices to it and to the members within
- * COOP_HEAR, the mission messages to all clients in the instance. After a scene the other members of the instance
- * stand next to the member of the scene. A member that comes in while a scene plays gets it too (its character
- * hidden like the others' until the end); Escape on a client ends its own copy only (its character comes back with
- * the instance's end).
- *
- * Conversation options: the instance sends each member the arrow options of the entity it would use (the character
- * it talks to, else the one in front of it) when they change (COOP_Y_OPTS); the client shows the option in its talk
- * panel and its next/previous action keys pick another (COOP_C_CHOICE); the member's use runs its choice
- * (Coop_BeforeUse).
- *
- * Menus of the scripts: a question (Menu.YesNoMenu) goes to the member the scripts act for (COOP_Y_MENU); its client
- * shows it and sends the answer (COOP_C_ANSWER), the instance runs the function of the answer for that member. The
- * ship editor (ShipEdit.EnterEditShipMenu) opens on the member's client with the hangar of the story (its save
- * variables Hangar.* and the member's money): the client builds the ship on its platform and runs the function of
- * the answer that opened the editor (the Junkyard's tutorial), else the keypad's MapShipEdit.EnterEditShip; when it
- * closes, the hangar and the money come back, go into the story, the instance puts the ship on its platform and runs
- * the editor's callback of the scripts. Meanwhile the member's character is held (the scripts took its control:
- * no new character, Coop_Holds), the scripts' UsrControl 0 gives it back (Coop_UsrSlot), and the instance's time
- * never stops for a menu or a tutorial (Coop_KeepTime).
- *
- * The character conversor's interface (at the middle of the machine's action) opens on the client of the member in
- * the machine; the machine waits for its pick, the conversion runs on the instance for that member. Sputnik's hangar
- * screen opens on the member's client like the ship editor.
+ * Cutscenes, texts, voices, heads, fades, HUD items and the marks of the mission's targets go to the members by
+ * include/scrap/pres.h and NetScene.c (a scene plays for the members of the instance; the members in other instances
+ * get a notice through the coordinator; after a scene the other members of the instance stand next to the member of
+ * the scene, a member that comes in while it plays is hidden like the others until its end). The menus of the scripts
+ * (a question, the ship editor, Sputnik's hangar screen, the character conversor's interface, a text box) open on the
+ * client of the member the scripts act for by the UI channel (include/scrap/uichan.h); meanwhile the member's
+ * character is held (Coop_Holds), the scripts' UsrControl 0 gives it back (Coop_UsrSlot), and the instance's time
+ * never stops for a menu or a tutorial (Coop_KeepTime). The answers of a talk are the member's input (Speech.c).
  *
  * Possession and conversion: the member that possesses a character (the special action key at it, its client's
  * input) or converts at a conversor plays as the new character from then on, as the single player's player does:
@@ -74,14 +52,9 @@
  * a member yet has a stand-in player at the spawn of the way point (the mission's travel carries it in the story as
  * Coop.Entry.*, like a chapter's), where the single player's player would stand.
  *
- * A client plays only the scenes of its instance (its own scripts' Scene.Play does nothing there) and has a camera
- * of view 0 for its level's start; the coordinator tells it at its join that the world plays the coop story
- * (COORD_CUE_COOP).
- *
- * Mission targets: the instance tells its clients the targets of the mission (MissionsFuncs.currentTarget and
- * targetsList) when they change and every COOP_TARGETS_MS; a client sets them on its own copies (the level's entity
- * of that name, the proxy of a replicated one) as the single player's MissionsFuncs does: the radar marks and the
- * mission arrow.
+ * A client plays only the scenes its server starts and has a camera of view 0 for its level's start; the coordinator
+ * tells it at its join that the world plays the coop story (COORD_CUE_COOP), the instance's first message at its join
+ * says so too.
  *
  * The variables of the story the HUD of the single player shows (EnergyBarActive, SpecialActionActive: the energy
  * bar and the special action) go to the clients at their join and when they change (COOP_Y_HUDVAR).
@@ -96,10 +69,9 @@
  * every member gets the sum. A story without the purse (a world of before) takes the money of its first member. The
  * member's own money that the coordinator keeps (the other modes' per player money) follows the purse.
  *
- * Remote communications (Speech.ForceRemoteComunication: a call with the caller's head on the monitor) go to the
- * mission's member (the current one when the story's mission changed, else the first member that came into the instance
- * while it was gone) and to the members within COOP_HEAR of it, with the caller's head (COOP_Y_HEAD); the scripts act
- * for that member during the call.
+ * Remote communications (Speech.ForceRemoteComunication: a call with the caller's head on the monitor) are the
+ * mission's member's (the current one when the story's mission changed, else the first member that came into the
+ * instance while it was gone): the scripts act for that member during the call (Coop_RemoteCom).
  *
  * The objects the instance's level start deletes (a mission's Init removes what the level made; the client's level
  * start runs no mission) go from the clients' levels too: their names go to a member's client at its join
@@ -118,14 +90,9 @@
  * Client: the coordinator's cue (COORD_MSG_CUE) of a new party's start plays the intro video before the first level
  * of the world; its notices show on the screen.
  *
- * The second multiplayer design (-mp2, stage 5 of plan mp2): the instance keeps the story's sync, the party and the
- * travel above (Coop.c); "the player" of the scripts in the world's context is the party by the rules of
- * include/scrap/party.h and data/coop/rules.def; the texts, voices, heads, fades, HUD items, targets' marks and
- * cutscenes go by include/scrap/pres.h and NetScene.c, the menus, the ship editor, Sputnik's screen and the conversor by
- * the UI channel (include/scrap/uichan.h), the answers of a talk are the member's input (Speech.c); the old path's
- * forwarding and menus of this comment (CoopOld.c, CoopClient.c) stay quiet there. Files: Coop.c (story, party,
- * travel), CoopOld.c and CoopClient.c (the old path, deleted with it), CoopTest.c (the automatic test player),
- * src/game/App/CoopInt.h (their shared state).
+ * "The player" of the scripts in the world's context is the party by the rules of include/scrap/party.h and
+ * data/coop/rules.def. Files: Coop.c (story, party, travel, the instance's side of scenes and talks, a member's
+ * client), CoopTest.c (the automatic test player), src/game/App/CoopInt.h (their shared state).
  */
 #ifndef SCRAP_COOP_H
 #define SCRAP_COOP_H
@@ -134,62 +101,20 @@
 #include "scrap/shared.h"
 
 #define COOP_MSG 'Y'					/* instance -> client, reliable: kind u8 (COOP_Y_*), then its fields */
-#define COOP_Y_SCENE 1					/* module str, class str, count u16, lines (u16 length + bytes each), the data
-										 * section that loads it (module str, section str; "" none) */
-#define COOP_Y_SCENEEND 2				/* class str */
-#define COOP_Y_SPEECH 3					/* text u16 length + bytes, time f32 (ms u32), r g b u8 */
-#define COOP_Y_MSG 4					/* text u16 length + bytes, ms u32, font str */
-#define COOP_Y_VOICE 5					/* channel u8, file str */
 #define COOP_Y_NOTICE 6					/* key str, arg str (a text of include/scrap/texts.h) */
-#define COOP_Y_OPTS 7					/* the arrow options of the entity the player would use: entity str, current u8,
-										 * count u8 (0: none), the options ("name:text" str each) */
 #define COOP_Y_END 8					/* the story is finished: the credits (the client leaves the world for the menu) */
-#define COOP_Y_MENU 9					/* a menu of the scripts for this member: kind u8 (COOP_MENU_*), then
-										 * YESNO: title u16 length + bytes; SHIPEDIT: the function of the answer
-										 * that opened it str ("" none), money u32, the hangar's save variables
-										 * (COOP_VARS); CONV, SPUTNIK: see there */
-#define COOP_Y_FADE 10					/* a fade of the scripts' screen 0: from r g b a u8, to r g b a u8, ms u32 */
 #define COOP_Y_VIDEO 11					/* the video the scripts set before a mission's level change (PlayVideo): file
 										 * str; the client plays it before the next level */
-#define COOP_Y_TARGETS 12				/* the mission's targets (MissionsFuncs): count u8, then name str (the
-										 * instance's) and replication slot u16 (NETREP_NO_SLOT: a level entity of the
-										 * same name on the client) each */
 #define COOP_Y_HUDVAR 13				/* a variable of the story the client's HUD shows (the energy bar, the special
 										 * action): name str, value str */
-#define COOP_Y_SCORER 14				/* the mission's items of the HUD (the race's scores, the timers, the boss' bar):
-										 * the four timers' times and CounterType (str each), count u8, then name str,
-										 * type str, count u8 and its variables (name str, kind u8: 1 text, 2 number,
-										 * 3 integer; value str) each */
 #define COOP_Y_STORY 15					/* the client's copy of the party's story (its level starts: the press'
 										 * blueprints): count u16, then the changes as COORD_MSG_STORY's */
-#define COOP_Y_HEAD 16					/* the caller's head of a remote communication (the monitor): model str, name
-										 * str, index u8 */
 #define COOP_Y_GONE 17					/* the entities the instance's level start deleted (a mission's Init; the client's
 										 * level start runs no mission): count u16, then name str each */
-#define COOP_SCORER_ITEMS 24			/* mission items told */
-#define COOP_SCORER_MS 250				/* the items looked at this often, sent when they changed */
-#define COOP_TARGETS 16					/* targets told (a mission's list of targets) */
-#define COOP_TARGETS_MS 2000			/* the targets again (a proxy that came into the interest since) */
-#define COOP_C_CHOICE 20				/* client -> instance (COOP_MSG, reliable): entity str, option u8 */
 #define COOP_C_LEADER 21				/* client -> instance: to the party's leader (COORD_MSG_LEADER) */
-#define COOP_C_ANSWER 22				/* client -> instance: the menu's answer: kind u8, then YESNO: yes u8; SHIPEDIT:
-										 * money u32, the hangar's save variables (COOP_VARS) */
-#define COOP_MENU_YESNO 1
-#define COOP_MENU_SHIPEDIT 2
-#define COOP_MENU_CONV 3				/* the character conversor: Y_MENU: the member's class str, the available classes
-										 * (Conversor.AvailableChars, u16 length + bytes); C_ANSWER: the class picked
-										 * str ("" none: Escape) */
-#define COOP_MENU_SPUTNIK 4				/* Sputnik's hangar screen: Y_MENU and C_ANSWER: money u32, COOP_VARS */
-#define COOP_MENU_WARNING 5				/* a text box of the scripts (Menu.ShowWarning): Y_MENU: the text u16 length +
-										 * bytes; no answer (the client closes it) */
-/* COOP_VARS: count u16, then name str and value (u16 length + bytes) each: the save variables Hangar.* (the instance
- * sends GameAct too) */
 #define COOP_HEAR 2500.0f				/* units: a member this near the speaker hears its conversation */
 #define COOP_DIRTY 1024					/* changed names kept between two sends */
-#define COOP_SCENES 64					/* scene tables kept */
 #define COOP_NOTICE_MS 4000
-#define COOP_OPTS 8						/* options of one arrow (ARROW_MAX_OPTS) */
-#define COOP_OPT_TEXT 160
 
 struct Net2Host;
 struct cEntity;
@@ -212,12 +137,12 @@ void Coop_LevelStart(const char *level);
  * an instance (its members' characters are theirs) and of a member's client, which comes with its own (the leader's
  * level joined as D-Tritus): Chars.Init loads its scripts before the map's InitStatus makes the player the bishop */
 void Coop_LevelChar(const char *level);
-/* -mp2: the character the level's start made the player (the world's Char: GDB's bishop, ABIndoor's D-Tritus) is the
+/* the character the level's start made the player (the world's Char: GDB's bishop, ABIndoor's D-Tritus) is the
  * character of member i that enters the level (its own Char, read by its player steps), as every single player's
  * arrival there; nothing when the level's start set none */
 void Coop_EnterChar(int i);
 /* the scripts' SaveVar_Set("Char", cls) of "the player" (a level's start: GDB's bishop, ABIndoor's D-Tritus; a mission's
- * end): -mp2 coop: the class every member carries (its state's char) and, in the world's context, the character of
+ * end): coop: the class every member carries (its state's char) and, in the world's context, the character of
  * the members that enter later (Coop_EnterChar); single player: the save variable only */
 void Coop_SetChar(const char *cls);
 /* the scripts delete the save variables with prefix: 1 when they stay (all of them: the single player's end) */
@@ -233,30 +158,16 @@ void Coop_CoordLost(void);
 /* SaveGame.QLoad(map) on an instance: 1 when it became the travel of the current player (or its party), the end of
  * the story (the menu) or the level's restart for its members (the same level) */
 byte Coop_QLoad(const char *map);
-/* a call table of the scripts ran (Mode_Calls): a scene's is kept */
-void Coop_SceneTable(const char *module, const char *const *lines);
-/* a data section of a level module runs (module NULL: it ended); Scene.Load(cls) in it: the clients run the same
- * section for that scene (a scene made from the level's .def data has no call table) */
-void Coop_DataSection(const char *module, const char *section);
-void Coop_SceneLoad(const char *cls);
 /* Scene.Play(cls) started; EndOfScene of it begins (the member of the scene current for its callback) and ended */
 void Coop_ScenePlay(const char *cls);
 /* the camera of view 0 a scene or a talk uses (the instance has none of its own): made when missing */
 void Coop_SceneCamera(void);
 void Coop_SceneEnding(void);
 void Coop_SceneEnd(void);
-/* a fade of the scripts' screen 0 (SScorer.Fade): on every client here (a scene's callback fades in the next scene) */
-void Coop_Fade(const int *from, const int *to, double time);
-/* the texts and voices of the scripts (TalkScorer.c, AbstractTextScorer.c, ScriptModes.c) */
-void Coop_SpeechText(const char *text, float time, int r, int g, int b);
-void Coop_MsgText(const char *text, float time, const char *font);
-void Coop_OpenVoice(const char *file, int channel);
 /* a remote communication of the scripts (Speech.ForceRemoteComunication) begins (on 1: the mission's member current,
  * its text and voice go to that member and the members near it) and ends (0: the binding before it again; nested
  * calls count); Coop_RemoteHead: the caller's head on their monitors */
 void Coop_RemoteCom(byte on);
-void Coop_RemoteHead(const char *model, const char *text, int index);
-void Coop_PlayVoice(int channel);
 /* a door's level change to level on a coop instance: 1 when it is a chapter of the story (into or out of a level of
  * the story alone: the whole party goes, told to the members) */
 byte Coop_PartyTravel(const char *level);
@@ -325,7 +236,7 @@ byte Coop_TestOwnShip(int i);
 void Coop_StandIn(byte on);
 struct cEntity *Coop_StandInEntity(void);
 /* e is a stand-in of a level's start (the world numbers their names: CoopStandIn0, ...; it stays in the world for the
- * names the scripts kept): no player sees it, the -mp2 replication leaves it out */
+ * names the scripts kept): no player sees it, the replication leaves it out */
 byte Coop_IsStandIn(const struct cEntity *e);
 /* where the single player would start in the level on a coop instance (the way point's spawn, else the level's start),
  * its heading; 0 elsewhere */
@@ -334,36 +245,16 @@ byte Coop_StartPos(vec3_t *p, float *yaw);
 void Coop_Joined(int i);
 /* the use arrow of t runs on the instance for a player's character (not only a door's) */
 byte Coop_UseAny(struct cEntity *t);
-/* the scripts' Menu.YesNoMenu (1: it went to the member the scripts act for, its answer runs yes or no with id 0
- * and control "" here) and ShipEdit.EnterEditShipMenu (1: the editor opens on that member's client, the hangar it
- * built comes back into the story and the ship editor's callback runs here); the menus of a game without a member
- * stay as they are */
-byte Coop_MenuYesNo(const char *title, const char *yes, const char *no);
 /* the scores of a super deal (RacerScorer.ShowScorer, deal 1: Yes or No, 2: Continue) on a coop instance: the question
  * goes to the member as Coop_MenuYesNo, Continue's action runs CP_DEAL_SECS later (the table is on every member's
  * HUD); 1 when taken */
 byte Coop_DealScores(int deal, const char *title, const char *yes, const char *no);
-byte Coop_ShipEditOpen(void);
 /* the character conversor's interface (CharConversor.AddInterfaceContent at the middle of the machine's action, 1:
  * it went to the client of the member that entered the machine, Coop_ConvEnter; the machine waits until the member
  * picked a class: the conversion runs here for it) and the end of the machine's action (Coop_ConvEnd: that member
  * in its context for the end's callbacks) */
 void Coop_ConvEnter(void);
-byte Coop_ConvMenu(void);
 void Coop_ConvEnd(void);
-/* a text box of the scripts (Menu.ShowWarning: the first possession, a conversion): 1 on a coop instance, where it
- * went to the client of the member the scripts act for (the instance opens no menu nobody closes) */
-byte Coop_Warning(const char *text);
-/* Sputnik's hangar screen (SputnikInterface.EnterSputnikInterface): 1 when it opened on the client of the member the
- * scripts act for (its money and hangar come back into the story, then EndSputnikCallBack runs here) */
-byte Coop_SputnikOpen(void);
-/* the editor of the member the scripts act for is on its client (its tutorial runs there; -mp2: of the current
- * player, any mode) */
-byte Coop_ShipEditAway(void);
-/* the save variables of the hangar (Hangar.*) into a message and back, as the menus of the hangar carry them (also the
- * Sputniks of the sandbox and freeroam, include/scrap/sputniks.h) */
-void Coop_PutHangar(struct NetRepBuf *w);
-void Coop_GetHangar(struct NetRepReader *r);
 /* the action set the scripts select (name): on a coop instance, where no input reads it, the one of its members'
  * play: Inactive while a scene plays, else Walk (a menu, a ride or a talk of one member is on its own client; the
  * scripts that wait for Walk, a remote communication, a walk out of a teleporter, go on) */
@@ -373,8 +264,6 @@ const char *Coop_ActionSet(const char *name);
 byte Coop_KeepTime(void);
 /* a client's message (COOP_MSG): 1 when taken */
 byte Coop_Message(struct Net2Host *host, int conn, const uint8_t *data, int size);
-/* player i uses the arrow of t: the option it chose on its client is the one that runs */
-void Coop_BeforeUse(int i, struct cEntity *t);
 /* test lines: "story" (the count, the mission), "story get <name>", "story set <name> <value>", "story inc <name>
  * <n>", "story hold 1|0" (the changes wait, go), "leader <player>" (as the client's key), "travel <player> <level>"
  * (alone, at the level's start), "qload <map>" and "restart" (as the scripts' SaveGame.QLoad and SaveGame.Restart),
@@ -417,11 +306,6 @@ byte Coop_Revives(const struct nativeVal_s *name);
 /* the name of the key bound to action of set on device: on the coop instance (no keys) a token the member's client
  * puts its own key's name in (Coop_ClientKeys), else NULL */
 const char *Coop_KeyToken(const char *set, const char *action, const char *device);
-/* an item of the HUD's scorer was made (its class name): the coop instance keeps the type for the clients' copies */
-void Coop_ScorerAdded(const char *name, const char *type);
-/* the HUD's scorer id has its standard items, the mission's call (Menu.MissionScorerCall) adds its own next: the coop
- * instance sends the clients the items that are not the standard ones */
-void Coop_ScorerBase(int id);
 
 /* ---- client ---- */
 
@@ -434,9 +318,6 @@ byte Coop_Client(void);
 void Coop_ClientStory(const char *text, int len);
 /* the entity's model has no animation for the action (a scene's event of the instance): told once a run per action */
 void Coop_ClientNoAnim(const char *entity, const char *action);
-/* the option of the instance's arrow list this client chose ("name:text"), NULL without one (or in a scene); *count
- * its options (the talk panel draws it as the single player's use box) */
-const char *Coop_ClientOption(int *count);
 /* a cue of the coordinator (COORD_CUE_*) */
 void Coop_Cue(int kind, const char *text);
 /* an instance's COOP_MSG: 1 when taken */
@@ -445,24 +326,8 @@ byte Coop_ClientMessage(const uint8_t *data, int size);
 void Coop_ClientReset(byte left);
 /* a level's scripts start on a client (before the level module's Init) */
 void Coop_ClientLevelStart(void);
-/* 1 when a Scene.Play of the client's own scripts does not play (a coop client plays the scenes of its instance) */
-byte Coop_ClientNoScene(void);
 /* the story is finished (COOP_Y_END came): 1 once, the join ends (Join_Stop: the credits of the main menu) */
 byte Coop_ClientEnded(void);
-/* the client keeps e, a ship its level scripts made (the ships of the instance's editor while it is open here) */
-byte Coop_ClientKeeps(struct cEntity *e);
-/* the ship editor of the instance closes here (before its callback): the hangar goes to the instance */
-void Coop_ClientShipEdited(void);
-/* the conversor's interface of the instance here: a class picked (ConvertExecute) or Escape (ExitCharConversor) goes
- * to the instance and the menu closes; 1 when it was the instance's */
-byte Coop_ClientConverted(const char *cls);
-/* the instance's Sputnik screen closes here (before its callback): the money and the hangar go to the instance */
-void Coop_ClientSputnikDone(void);
-/* Escape ends the scene here (before its EndOfScene) */
-void Coop_ClientSceneAbort(void);
-/* the scene ended here (EndOfScene of the client): an Escape before the instance's end skips it for this member alone
- * (its character comes back with the instance's end, so it does not walk off where the instance has none) */
-void Coop_ClientSceneEnded(void);
 /* each frame of a client: the options; tests: SCRAP_COOP_SKIP=<s> (Escape that many seconds into a scene),
  * SCRAP_COOP_CHOOSE=<k>[:<entity prefix>] (option k of a list), SCRAP_COOP_ANSWER=yes|no[:<s>] (a question's answer
  * after 2 s or s), SCRAP_COOP_SHIPEDIT=<s> (the ship editor opens with the lifeboat in the hangar and closes after

@@ -9,6 +9,7 @@
 #include "scrap/crt.h"
 #include "scrap/doors.h"
 #include "scrap/embeddedfxvehicle.h"
+#include "scrap/game.h"
 #include "scrap/vehicleentity.h"
 #include "scrap/staticinit.h"
 #include "scrap/players.h"
@@ -122,7 +123,7 @@ static void Doors_Slot(cAbstractFile *params, uint32_t flags) {
 
 	cAbstractFile_ReadString(params, name, 0x80);
 	VFile_Read(params, &unused, 4);
-	if (g_IsMapOutDoor && !(Players_Net() ? Players_Any() : World_Usr0())) {
+	if (g_IsMapOutDoor && !(Net_Side() == NET_INSTANCE ? Players_Any() : World_Usr0())) {
 		return;
 	}
 	cEntity *door = World_FindEntity(name);
@@ -206,7 +207,7 @@ static void Doors_SphereEntity(cAbstractFile *params) {
 	if (!e) {
 		return;
 	}
-	byte isUsr = Players_Net() ? Players_Is(e) : World_Usr0() == e;
+	byte isUsr = Net_Side() == NET_INSTANCE ? Players_Is(e) : World_Usr0() == e;
 	if (!Entity_IsType(e, TYEN_WALKCHAR) ||
 		!strcmp("GateKeeper", ActCtrl_ClassName(WithLife_GetActCtrl(e)))) {
 		if (!isUsr && (!Entity_IsType(e, TYEN_CAR) || !Entity_GetAI(e))) {
@@ -239,7 +240,7 @@ static void Doors_Usr0AutoDoorSlot(cAbstractFile *params) {
 
 	cAbstractFile_ReadString(params, name, 0x80);
 	VFile_Read(params, &unused, 4);
-	cEntity *usr = Players_Net() ? Players_Any() : World_Usr0();
+	cEntity *usr = Net_Side() == NET_INSTANCE ? Players_Any() : World_Usr0();
 	if (!usr) {
 		return;
 	}
@@ -248,7 +249,7 @@ static void Doors_Usr0AutoDoorSlot(cAbstractFile *params) {
 		return;
 	}
 	/* the instance: the player nearest to the door */
-	if (Players_Net()) {
+	if (Net_Side() == NET_INSTANCE) {
 		usr = Players_Closest(&door->pos);
 	}
 	float r = ActCtrl_Radius(WithLife_GetActCtrl(door)) + WLife(usr)->prim.radius;

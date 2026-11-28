@@ -1654,7 +1654,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 			byte pulse = fmod(now, 0.5) < 1.0 / INSTANCE_TICK_HZ;
 			in->buttons |= pulse ? NETREP_IN_SWITCH : 0;
 			if (pulse) {
-				/* a ship that does not come to rest near its goal (it circles at full speed on -mp2) is stopped: the
+				/* a ship that does not come to rest near its goal (it circles at full speed) is stopped: the
 				 * switch leaves only a slow ship */
 				const vec3_t *v = &Obj(e)->vel;
 				double speed = sqrt((double)(v->x * v->x + v->y * v->y + v->z * v->z));

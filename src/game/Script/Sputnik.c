@@ -21,6 +21,7 @@
  */
 #include <string.h>
 
+#include "scrap/game.h"
 #include "scrap/players.h"
 #include "scrap/scrap.h"
 #include "scrap/script.h"
@@ -259,7 +260,7 @@ static byte Spt_BackCamera(void) {
  * sucks in the player's own one first (when it is out), then Parking.UseShip */
 static byte Spt_UseShip(const nativeVal_t *a) {
 	/* not in the original: another player's own ship on an instance is not for this player */
-	if (Players_Net() && a[1].type == NV_STR && Players_OthersOwn(Native_Text(&a[1]))) {
+	if (Net_Side() == NET_INSTANCE && a[1].type == NV_STR && Players_OthersOwn(Native_Text(&a[1]))) {
 		return 1;
 	}
 	modeVals_t t = { .n = 0 };
@@ -301,7 +302,7 @@ static byte Spt_UseShip(const nativeVal_t *a) {
  * animation, the player hidden */
 static byte Spt_ChangeShip(const nativeVal_t *usr, const nativeVal_t *spt) {
 	/* not in the original: another player's Sputnik on an instance does not serve this player */
-	if (Players_Net() && spt->type == NV_STR && Players_OthersOwn(Native_Text(spt))) {
+	if (Net_Side() == NET_INSTANCE && spt->type == NV_STR && Players_OthersOwn(Native_Text(spt))) {
 		return 1;
 	}
 	modeVals_t t = { .n = 0 };
@@ -408,7 +409,7 @@ static byte Spt_FX(byte ship, const char *fx) {
 	byte ok;
 	if (ship) {
 		ok = Mode_ModGet("Parking", "PlayerShip", &e);
-	} else if (Players_Net()) {
+	} else if (Net_Side() == NET_INSTANCE) {
 		/* not in the original: an instance has a Sputnik per player (Sputnik182 ...), the one of the context */
 		ok = Mode_G(SP, "spt", &e);
 	} else {

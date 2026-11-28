@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include "scrap/coop.h"
+#include "scrap/game.h"
 #include "scrap/initsteps.h"
 #include "scrap/instance.h"
 #include "scrap/modvars.h"
@@ -103,9 +104,9 @@ static int In_IsMission(void) {
 	if (Places_On() && !Instance_Deal()) {
 		return 0;
 	}
-	/* nor on a -mp2 client: the story's mission is its instance's (the client gets Mission.Map for the metro's map, and
+	/* nor on a client: the story's mission is its instance's (the client gets Mission.Map for the metro's map, and
 	 * its level start preloaded the default mission's library, MapDecont, which is no C module) */
-	if (g_Mp2 && g_Watch) {
+	if (Net_Side() == NET_CLIENT) {
 		return 0;
 	}
 	if (!Mode_Import("string")) {
@@ -311,7 +312,7 @@ static byte In_MapInit(const nativeVal_t *path) {
 	if (MODE_CBATTR("Map", "Init", NULL, "v", path)) {
 		return 1;
 	}
-	if (!g_Watch) {
+	if (Net_Side() != NET_CLIENT) {
 		return 0;
 	}
 	Native_ErrPrint();
@@ -335,7 +336,7 @@ static byte In_InitN(const nativeVal_t *path) {
 	}
 	byte loaded = PORT_CALL(Scrap, PreloadLibrary, NULL, "ss", "Map", "Map.pyc") &&
 		PORT_CALL(Scrap, PreloadLibrary, NULL, "ss", "MapSnd", "MapSnd.pyc") && PORT_OWN(Init, PreloadMlibs, NULL, "v", path);
-	/* not in the original: the pack closed when a library fails too (a -mp2 client's failed preload left it open, and
+	/* not in the original: the pack closed when a library fails too (a client's failed preload left it open, and
 	 * the next file of the client's records, a character class, failed FileIO_Open's check) */
 	if (!Mode_Pack(NULL) || !loaded || !Native_GVarGet("IsXbox", x)) {
 		return Mode_Done(&t, 0);

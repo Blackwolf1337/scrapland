@@ -53,7 +53,7 @@ static cSaveVar *SaveVar_Find(const char *name) {
 	return PtrTable_Value((&g_SaveVarTable), name);
 }
 
-/* ---- the players' own variables of a -mp2 instance (not in the original) ---- */
+/* ---- the players' own variables of an instance (not in the original) ---- */
 
 #define SV_OVER_TEXT 1024			/* a value read from the player's state of the coordinator */
 
@@ -81,7 +81,7 @@ static byte SV_PlayerName(const char *name) {
 }
 
 int SaveVar_OverOwner(const char *name) {
-	if (!g_Mp2 || !g_Instance) {
+	if (Net_Side() != NET_INSTANCE) {
 		return -1;
 	}
 	int i = Players_Current();
@@ -212,7 +212,7 @@ static cSaveVar *SaveVar_New(const char *name, const char *value) {
 		PtrTable_Insert((&g_SaveVarTable), key, slot, (void *const *)&v);
 	}
 	/* not in the original: the coop story's changes (include/scrap/coop.h) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Coop_SaveVarChanged(name, NULL, 0);
 	}
 	return v;
@@ -256,7 +256,7 @@ byte SaveVar_Set(const char *name, const char *value) {
 	}
 	cSaveVar *v = SaveVar_Find(name);
 	if (v) {
-		if (g_Instance && strcmp(v->value ? v->value : "", value ? value : "")) {
+		if (Net_Side() == NET_INSTANCE && strcmp(v->value ? v->value : "", value ? value : "")) {
 			Coop_SaveVarChanged(name, v->value ? v->value : "", 0);
 		}
 		cString_Set(&v->value, value);
@@ -312,7 +312,7 @@ void SaveVars_EachSeen(void (*fn)(const char *name, const char *value, void *u),
 			fn(v->name, seen, u);
 		}
 	}
-	int i = g_Mp2 && g_Instance ? Players_Current() : -1;
+	int i = Net_Side() == NET_INSTANCE ? Players_Current() : -1;
 	if (i < 0 || i >= PLAYERS_MAX) {
 		return;
 	}
@@ -351,7 +351,7 @@ void SaveVars_Delete(const char *prefix) {
 	while (*link) {
 		if (!crt_strncmp(prefix, (*link)->name, len)) {
 			cSaveVar *v = *link;
-			if (g_Instance) {
+			if (Net_Side() == NET_INSTANCE) {
 				Coop_SaveVarChanged(v->name, v->value ? v->value : "", 0);
 			}
 			*link = v->next;
@@ -368,7 +368,7 @@ void SaveVars_Delete(const char *prefix) {
 
 void SaveVars_ScriptDelete(const char *prefix) {
 	/* not in the original: the coop story stays (include/scrap/coop.h) */
-	if (g_Instance && Coop_KeepStory(prefix)) {
+	if (Net_Side() == NET_INSTANCE && Coop_KeepStory(prefix)) {
 		return;
 	}
 	SaveVars_Delete(prefix);
@@ -376,7 +376,7 @@ void SaveVars_ScriptDelete(const char *prefix) {
 
 /*
  * the crazy deals done: with JackInTheBox.Active "1", deal N counts when CrazyDeal.N.Var names a variable whose
- * value reaches CrazyDeal.N.Tgt (the current player's on a -mp2 instance: SaveVar_Get)
+ * value reaches CrazyDeal.N.Tgt (the current player's on an instance: SaveVar_Get)
  */
 static int CrazyDeals_Count(void) {
 	static const char *const deals[3][2] = {
@@ -432,7 +432,7 @@ int SaveVar_Inc(const char *name, int n) {
 		value = crt_atoi(v->value) + n;
 		cString_Printf(&v->value, "%d", value);
 	}
-	if (g_Instance && n && over < 0) {
+	if (Net_Side() == NET_INSTANCE && n && over < 0) {
 		char old[16];
 		Str_PrintfQuiet(old, sizeof(old), "%d", value - n);
 		Coop_SaveVarChanged(name, old, 1);
@@ -614,7 +614,7 @@ byte SaveGame_Save(const char *name, const char *desc) {
 	cFile f = { { CFILE_VFTABLE, NULL, 0 }, NULL };
 
 	/* the headless instance writes no saved game (several instances share the game folder) */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		return 1;
 	}
 	SaveGame_Path(path, sizeof(path), name);

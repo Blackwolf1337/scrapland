@@ -6,6 +6,7 @@
 #include "scrap/ai.h"
 #include "scrap/console.h"
 #include "scrap/fxmisc.h"
+#include "scrap/game.h"
 #include "scrap/itementity.h"
 #include "scrap/net.h"
 #include "scrap/scrapcollision.h"
@@ -108,15 +109,15 @@ static byte g_ItemStepTouch;
 
 static void cItemEntity_Touch(cEntity *elem, cEntity *other, const vec3_t *point, const vec3_t *dir) {
 	cItemEntity *self = (cItemEntity *)elem;
-	cEntity *pl = Players_Net() ? NULL : Item_Usr0();
+	cEntity *pl = Net_Side() == NET_INSTANCE ? NULL : Item_Usr0();
 
 	(void)point;
 	(void)dir;
-	/* not in the original: a -mp2 player's ship touches the parking boxes in its own step (NetPl_StepBrakes) */
+	/* not in the original: a player's ship touches the parking boxes in its own step (NetPl_StepBrakes) */
 	if (!g_ItemStepTouch && NetPl_StepBrakes(other) && NetPl_IsParkBox(elem)) {
 		return;
 	}
-	if (self->onlyUser && (Players_Net() ? !Players_Is(other) : !pl || pl != other)) {
+	if (self->onlyUser && (Net_Side() == NET_INSTANCE ? !Players_Is(other) : !pl || pl != other)) {
 		return;
 	}
 	if (self->typeMask != 0xffff && (!Entity_IsType(other, TYEN_WITH_LIFE) ||
@@ -128,12 +129,12 @@ static void cItemEntity_Touch(cEntity *elem, cEntity *other, const vec3_t *point
 	}
 	/* not in the original: on an instance one taker; an item taken by one player in its test of this step (its respawn
 	 * time set by the take) is no longer there for a second player in the same sphere */
-	if (Players_Net() && self->respawn > 0.0f && Players_Is(other)) {
+	if (Net_Side() == NET_INSTANCE && self->respawn > 0.0f && Players_Is(other)) {
 		return;
 	}
 	/* not in the original: an item of a player's activity (a race's checkpoint) is its player's, taken by it and its
 	 * rivals, never by another player (include/scrap/players.h) */
-	int owner = Players_Net() ? Players_OfOwned(elem) : -1;
+	int owner = Net_Side() == NET_INSTANCE ? Players_OfOwned(elem) : -1;
 	if (owner >= 0 && Players_Is(other) && Players_Of(other) != owner) {
 		return;
 	}

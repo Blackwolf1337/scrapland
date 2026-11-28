@@ -1135,7 +1135,7 @@ void EmbeddedFXMisc_Create(cEntity *obj, const char *model, cEmbeddedFX **fx) {
 static cEmbeddedFX *EFXM_ObjFX(const char *name) {
 	cEntity *v = World_FindEntity(name);
 
-	/* a -mp2 client plays these events on replicas: one it does not have is counted, not the end (pres.h) */
+	/* a client plays these events on replicas: one it does not have is counted, not the end (pres.h) */
 	if ((!v || !Entity_IsType(v, TYEN_OBJECT) || !Obj(v)->fx) && Pres_ClientMissing("EFXM_ObjFX", name)) {
 		return NULL;
 	}

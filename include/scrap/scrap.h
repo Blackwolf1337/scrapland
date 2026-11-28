@@ -200,7 +200,7 @@ byte SaveVar_Set(const char *name, const char *value);
 void SaveVar_Delete(const char *name);
 void SaveVars_Each(void (*fn)(const char *name, const char *value, void *u), void *u);
 void SaveGame_CoopNewGame(void);
-/* not in the original: on a -mp2 instance a save variable of a player's progress (the PLAYER prefixes of
+/* not in the original: on an instance a save variable of a player's progress (the PLAYER prefixes of
  * tools/script/netclass/savevar.tsv) read or set in a player's context (include/scrap/players.h) is that player's:
  * a value it has not set reads the player's state of the coordinator (Travel_GetVar), else the world's; a set goes
  * into the player's state too. Single player and the other processes have only the world's variables.
@@ -208,7 +208,7 @@ void SaveGame_CoopNewGame(void);
  * in the current context, -1 for the world's */
 void SaveVar_OverClear(int i);
 int SaveVar_OverOwner(const char *name);
-/* -mp2 instance: the player variables the level's start sets in the world's context (from SaveVar_LevelBegin at the
+/* an instance: the player variables the level's start sets in the world's context (from SaveVar_LevelBegin at the
  * level's start to the first join) are given to each player that joins (SaveVar_LevelGive, after its clear), as
  * single player's level sets them for its player (GDB: Char Bishop) */
 void SaveVar_LevelBegin(void);

@@ -581,7 +581,7 @@ byte cWeaponManager_SetUAmmo(cWeaponManager *self, int w, float v) {
 /* the looping sound snd of the owner while it fires with ammo, else none */
 void cWeaponManager_SetWeapSnd(cWeaponManager *self, int snd) {
 	cEntity *owner = self->owner;
-	/* not in the original: a -mp2 replica of a ship without weapons (the indoor traffic) has no current weapon */
+	/* not in the original: a replica of a ship without weapons (the indoor traffic) has no current weapon */
 	int a = self->curWeap >= 0 && self->curWeap < g_pWorld->weapons.count ? TABLE_AT(WEAPS, self->curWeap)->ammo :
 		g_pWorld->ammo.count;
 	if (!(a < g_pWorld->ammo.count && !(0.0f >= self->ammo[a]) && Veh(owner)->controls.fire)) {
@@ -600,7 +600,7 @@ void cWeaponManager_NetWeapSnd(cWeaponManager *self, int snd) {
 		it->pitch = 0.0f;
 	}
 	self->weapSnd = snd;
-	/* a loop of the firing: a -mp2 replica starts it itself (the class block REPX_WEAPSND), no item record */
+	/* a loop of the firing: a replica starts it itself (the class block REPX_WEAPSND), no item record */
 	Pres_Derive();
 	Vehicle_StartSnd(self->owner, snd);
 	Pres_Underive();
@@ -724,7 +724,7 @@ change:
 	Vehicle_StartSnd(self->owner, 0x14);
 hook:
 	if (self->wasOn != self->on) {
-		/* a -mp2 instance's clients play it from the replicated lock (cWeaponManager_NetPlug, include/scrap/pres.h) */
+		/* an instance's clients play it from the replicated lock (cWeaponManager_NetPlug, include/scrap/pres.h) */
 		Pres_Derive();
 		cWeaponManager_Plug(self);
 		Pres_Underive();

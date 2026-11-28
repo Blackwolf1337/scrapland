@@ -1,7 +1,7 @@
 /*
  * The steps of a level's start (stages 1.4 and 3.3 of the second multiplayer design, include/scrap/initsteps.h): the
  * gate of the steps by the netclass table initstep (the PLAYER_ENTER steps on the instance, the client's steps of a
- * -mp2 client), the level's list of the player steps on the instance and its run for each player that joins, the
+ * client), the level's list of the player steps on the instance and its run for each player that joins, the
  * level's client part. Not in the original.
  */
 #include <stdio.h>
@@ -9,6 +9,7 @@
 
 #include "scrap/console.h"
 #include "scrap/coop.h"
+#include "scrap/game.h"
 #include "scrap/initsteps.h"
 #include "scrap/instance.h"
 #include "scrap/netclass.h"
@@ -27,15 +28,15 @@ static struct {
 	int n;
 	byte entering;
 	char camName[32];
-	const lvClient_t *client;	/* the level's client part on a -mp2 client, NULL: every step runs */
+	const lvClient_t *client;	/* the level's client part on a client, NULL: every step runs */
 } is;
 
 void InitSteps_Begin(const char *path) {
 	const char *slash = path ? strrchr(path, '/') : NULL;
 	is.n = 0;
 	SaveVar_LevelBegin();
-	is.client = g_Mp2 && g_Watch && path ? Lv_Client(slash ? slash + 1 : path) : NULL;
-	if (g_Mp2 && g_Watch) {
+	is.client = Net_Side() == NET_CLIENT && path ? Lv_Client(slash ? slash + 1 : path) : NULL;
+	if (Net_Side() == NET_CLIENT) {
 		Con_Printf("initsteps: %s: %s\n", path ? path : "?", is.client ? "the client's steps" :
 			"every step (no client part of the level)");
 	}
@@ -58,7 +59,7 @@ byte InitStep_Now(const char *step) {
 	if (is.client) {
 		return tag == NC_DEF || tag == NC_GROUP;
 	}
-	if (!g_Instance || is.entering || tag != NC_PLAYER_ENTER) {
+	if (Net_Side() != NET_INSTANCE || is.entering || tag != NC_PLAYER_ENTER) {
 		return 1;
 	}
 	for (int k = 0; k < is.n; k++) {
@@ -119,7 +120,7 @@ static byte IS_Run(const char *step) {
 }
 
 byte InitSteps_Enter(int i) {
-	if (!g_Instance || !is.n) {
+	if (Net_Side() != NET_INSTANCE || !is.n) {
 		return 0;
 	}
 	int was = Players_Enter(i);

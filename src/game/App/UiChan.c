@@ -33,6 +33,7 @@
 
 #include "../Global/testchannel.h"
 #include "game/Script/levels/Levels.h"
+#include "game/App/NetInt.h"
 
 #define UI_NAME 96					/* a function "Module.Func", a machine's name */
 #define UI_MSGMAX 8192				/* an open or a transaction with the hangar's ships */
@@ -157,13 +158,13 @@ static void Ui_ToPlayer(int i, const uint8_t *buf, int size) {
 }
 
 byte Ui_Instance(void) {
-	return g_Mp2 && g_Instance;
+	return g_Instance;
 }
 
 /* the player an interface of the instance opens for: the current one, in the world's context the acting one
- * (PLAYERS_NONE: nobody, the interface is dropped); -1 when this is not a -mp2 instance (single player builds it) */
+ * (PLAYERS_NONE: nobody, the interface is dropped); -1 when this is not an instance (single player builds it) */
 static int Ui_For(int k) {
-	if (!g_Mp2 || !g_Instance) {
+	if (!g_Instance) {
 		return -1;
 	}
 	int i = Players_Current();
@@ -264,7 +265,7 @@ byte Ui_Conv(void) {
 }
 
 byte Ui_Metro(const char *usr, const char *door) {
-	if (!g_Mp2 || !g_Instance) {
+	if (!g_Instance) {
 		return 0;
 	}
 	/* the metro's map and its pick are the travel's (include/scrap/travel.h: COORD_MSG_METRO, COORD_MSG_PICK) */
@@ -309,13 +310,13 @@ byte Ui_ShipEdit(void) {
 }
 
 byte Ui_Open(int k) {
-	int i = g_Mp2 && g_Instance ? Players_Current() : PLAYERS_NONE;
+	int i = g_Instance ? Players_Current() : PLAYERS_NONE;
 	return i >= 0 && i < PLAYERS_MAX && ui.pl[i].ui == k;
 }
 
 void Ui_NewsHead(int on) {
 	uint8_t buf[4] = { UI_MSG, UI_S_NEWS, (uint8_t)(on != 0), 0 };
-	int i = g_Mp2 && g_Instance ? Players_Current() : PLAYERS_NONE;
+	int i = g_Instance ? Players_Current() : PLAYERS_NONE;
 	if (i >= 0 && i < PLAYERS_MAX) {
 		Ui_ToPlayer(i, buf, 3);
 	}
@@ -323,7 +324,7 @@ void Ui_NewsHead(int on) {
 
 static void Ui_Refuse(int i, int k, const char *why, const char *msgKey);
 byte Ui_MachineBusy(const char *machine, const char *msgKey) {
-	if (!g_Mp2 || !g_Instance) {
+	if (!g_Instance) {
 		return 0;
 	}
 	cEntity *m = machine ? World_FindEntity(machine) : NULL;
@@ -340,7 +341,7 @@ byte Ui_MachineBusy(const char *machine, const char *msgKey) {
 }
 
 void Ui_MachineFree(void) {
-	int i = g_Mp2 && g_Instance ? Players_Current() : PLAYERS_NONE;
+	int i = g_Instance ? Players_Current() : PLAYERS_NONE;
 	if (i >= 0 && i < PLAYERS_MAX) {
 		Ui_MachineSpeed(i, 1.0);
 		Players_SetMachine(i, NULL);
@@ -666,7 +667,7 @@ byte Ui_Message(Net2Host *host, int conn, const uint8_t *data, int size) {
 		return 0;
 	}
 	int i = Rep_ConnPlayer(conn);
-	if (!g_Mp2 || i < 0 || i >= PLAYERS_MAX) {
+	if (i < 0 || i >= PLAYERS_MAX) {
 		return 1;
 	}
 	if (data[1] == UI_C_ARENA) {
@@ -1009,7 +1010,7 @@ void Ui_ClientMessage(const uint8_t *data, int size) {
 }
 
 byte Ui_ClientIn(int k) {
-	return g_Mp2 && g_Watch && ui.cui && (!k || ui.cui == k);
+	return g_Watch && ui.cui && (!k || ui.cui == k);
 }
 
 byte Ui_ClientMoney(void) {
@@ -1080,7 +1081,7 @@ void Ui_ClientControls(const char *set) {
 
 byte Ui_ClientAsk(int k) {
 	uint8_t buf[4] = { UI_MSG, UI_C_ASK, (uint8_t)k, 0 };
-	if (!g_Mp2 || !g_Watch || ui.answering) {
+	if (!g_Watch || ui.answering) {
 		return 0;
 	}
 	return Watch_SendReliable(buf, 3);
@@ -1257,7 +1258,7 @@ void Ui_Status(tcBuf *b, const char *arg) {
 		TC_Addf(b, "%s\n", ok ? "called" : "failed");
 		return;
 	}
-	TC_Addf(b, "ui: %s\n", !g_Mp2 ? "off" : g_Instance ? "instance" : "client");
+	TC_Addf(b, "ui: %s\n", g_Instance ? "instance" : g_Watch ? "client" : "off");
 	for (int k = 1; k < UI_K_COUNT; k++) {
 		if (ui.opens[k] || ui.dones[k] || ui.refusals[k] || ui.copens[k] || ui.cdones[k] || ui.crefused[k]) {
 			TC_Addf(b, "%s\topen %u done %u refused %u\tclient open %u done %u refused %u\n", ui_names[k], ui.opens[k],

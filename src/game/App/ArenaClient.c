@@ -1,9 +1,9 @@
 /*
  * The client's side of the PvP modes (include/scrap/arena.h): the join, the requests, the keys and the original's HUD
- * of the modes (the scores of RacerScorer, the mission scorer) from the instance's state. On the old path also the
- * flag or mail bag as local items, the names and team colours of the proxies, the way point and the texts of Ffa and
- * the n*.py modes; -mp2 (include/scrap/repent.h) those are the instance's (replicas, the journal, the records of the
- * presentation interface) and the requests go through the UI channel (include/scrap/uichan.h). Not in the original.
+ * of the modes (the scores of RacerScorer, the mission scorer) from the instance's state. The flag, the mail bag, the
+ * zones, the names, the way point and the texts of Ffa and the n*.py modes are the instance's (replicas, the journal,
+ * the records of the presentation interface, include/scrap/repent.h), the requests go through the UI channel
+ * (include/scrap/uichan.h). Not in the original.
  */
 #include <math.h>
 #include <stdio.h>
@@ -30,8 +30,7 @@
 #include "scrap/uichan.h"
 #include "scrap/world.h"
 
-#define AC_FLAG ARENA_FLAG_ENT			/* the local flag or bag item of the old path */
-#define AC_ZONE ARENA_ZONE_ENT			/* the local zone items of the postman modes, AC_ZONE<key> */
+#define AC_FLAG ARENA_FLAG_ENT			/* the instance's flag or bag item */
 #define AC_CAM "ArenaCam"				/* the free camera of a spectator (Ffa.CameraSpectator) */
 #define AC_ZONES 32
 #define AC_MSG ARENA_TEXT
@@ -51,13 +50,11 @@ static struct {
 	byte dirty;						/* the state changed since the HUD was set */
 	byte fire, keys[3];				/* the keys of the frame before */
 	double lost;					/* local time the own ship went (0: it has one) */
-	double proxyAt;
-	double rejoinUntil, lastCount;	/* the count down of a team change */
 	int yourPos, yourScore, winner;	/* Ffa.YourPosition, YourScore, Winner (the place labels) */
 	char zones[AC_ZONES][ARENA_ZONE + 1];
 	vec3_t zonePos[AC_ZONES];
 	int nzones;
-	byte zonesMade, flagMade;
+	byte zonesMade;
 	char lastWay[64];
 	char link[96];					/* the LinkModel the bag item was given ("" none) */
 	char deathTop[AC_MSG];			/* the text of the own death while it has no ship (Ffa.ShowPresFireMessage) */
@@ -95,21 +92,6 @@ void Arena_ClientReset(void) {
 
 /* ---- texts ---- */
 
-static void Ac_Msg(const char *text, double secs, byte label) {
-	nativeVal_t v;
-	Con_Printf("arena: %s\n", text);
-	if (g_HeadlessPlay || !text[0]) {
-		return;
-	}
-	Native_SetStr(&v, text);
-	if (label) {
-		Mode_LabelText(&v, Mode_Time() + secs);
-	} else {
-		Mode_MsgText(&v, Mode_Time() + secs);
-	}
-	Native_Free(&v);
-}
-
 /* the numbers as text: the original's texts are Python formats of one value or of a pair */
 void Arena_Lang(char *out, int cap, const char *key, const char *a, const char *b) {
 	char fmt[AC_MSG];
@@ -127,14 +109,6 @@ void Arena_Lang(char *out, int cap, const char *key, const char *a, const char *
 static const char *Ac_Num(char *buf, int cap, int n) {
 	Str_PrintfQuiet(buf, cap, "%d", n);
 	return buf;
-}
-
-static void Ac_Sound(byte mine) {
-	if (!g_HeadlessPlay && Mode_Import("Sound")) {
-		if (!(mine ? Mode_Sound("WaySound", "WayVolume") : Mode_Sound("EneWaySound", "EneWayVolume"))) {
-			Native_ErrPrint();
-		}
-	}
 }
 
 /* the title of the mode (GetGameDescriptor): its name, the score of the teams in a team mode */
@@ -159,14 +133,11 @@ static void Ac_Title(char *out, int cap) {
 
 /* ---- the requests ---- */
 
-/* a request to the instance: -mp2 through the UI channel, else on the instance connection's reliable channel */
+/* a request to the instance through the UI channel */
 static byte Ac_Send(const uint8_t *req, int n) {
 	uint8_t buf[ARENA_SHIP_CFG + 72];
 	if (n <= 0 || n > (int)sizeof(buf) - 2) {
 		return 0;
-	}
-	if (!g_Mp2) {
-		return Watch_SendReliable(req, n);
 	}
 	buf[0] = UI_MSG;
 	buf[1] = UI_C_ARENA;
@@ -215,40 +186,10 @@ static void Ac_Join(void) {
 
 /* ---- the flag, the bag and the zones ---- */
 
-static cEntity *Ac_Item(const char *name, const vec3_t *p) {
-	cEntity *e = World_FindEntity(name);
-	return e ? e : cWorld_CreateEntity(g_pWorld, name, p->x, p->y, p->z, "Item");
-}
-
-static void Ac_SetS(cEntity *e, const char *var, const char *v) {
-	char *s = (char *)v;
-	Entity_VarS(e, var, &s, 1);
-}
-
-static void Ac_SetI(cEntity *e, const char *var, int v) {
-	Entity_VarI(e, var, &v, 1);
-}
-
-/* a model of the mode's module (FlagModel, FlagPilotModel, FlagNoUsrModel) */
-static void Ac_Model(cEntity *e, const char *var) {
-	char model[128];
-	if (Arena_Module(ac.st.mode) && Mode_ModGetS(g_ArenaModes[ac.st.mode].module, var, model, sizeof(model)) &&
-		model[0]) {
-		Entity_SetModel(e, model, 1.0f, 1.0f, 1.0f, 1);
-	}
-	Native_ErrClear();
-}
-
-static void Ac_Way(const char *name) {
-	if (strcmp(ac.lastWay, name)) {
-		Str_Copy(ac.lastWay, name, sizeof(ac.lastWay));
-		Mode_GVarSetS("CurrentWaypointName", name);
-	}
-}
-
-/* the zones of the postman modes: an item of radius 3000 at each DM_Domination_Zone_ dummy (NPostman.BrowseAreas) */
+/* the places of the zones of the postman modes (the instance's items at the DM_Domination_Zone_ dummies,
+ * NPostman.BrowseAreas), for the test bot's goal */
 static void Ac_MakeZones(void) {
-	char name[64], ent[96];
+	char name[64];
 	vec3_t p, ang;
 	ac.zonesMade = 1;
 	ac.nzones = 0;
@@ -256,81 +197,11 @@ static void Ac_MakeZones(void) {
 	while (ac.nzones < AC_ZONES && DummySearch_NextEuler(name, sizeof(name), &p, &ang)) {
 		Str_Copy(ac.zones[ac.nzones], (int)strlen(name) > 19 ? name + 19 : name, ARENA_ZONE + 1);
 		ac.zonePos[ac.nzones] = p;
-		Str_PrintfQuiet(ent, sizeof(ent), AC_ZONE "%s", ac.zones[ac.nzones]);
-		cEntity *z = g_HeadlessPlay ? NULL : Ac_Item(ent, &p);
-		if (z) {
-			Ac_SetI(z, "Radius", (int)ARENA_ZONE_RADIUS);
-			Ac_SetI(z, "RadarShow", 0);
-		}
 		ac.nzones++;
 	}
 }
 
-static void Ac_Flag(void) {
-	const ArenaState *s = &ac.st;
-	vec3_t p = { (float)s->flagPos[0], (float)s->flagPos[1], (float)s->flagPos[2] };
-	char ent[96], link[96];
-	if (!(Ac_Flags() & (ARENA_F_FLAG | ARENA_F_POST)) || s->flag == ARENA_FL_NONE) {
-		return;
-	}
-	cEntity *f = Ac_Item(AC_FLAG, &p);
-	if (!f) {
-		return;
-	}
-	if (!ac.flagMade) {
-		ac.flagMade = 1;
-		Ac_Model(f, "FlagModel");
-		Ac_SetI(f, "Radius", (int)ARENA_FLAG_RADIUS);
-		Ac_SetI(f, "RadarShow", 1);
-	}
-	if (Ac_Flags() & ARENA_F_POST) {
-		if (!ac.zonesMade) {
-			Ac_MakeZones();
-		}
-		for (int z = 0; z < ac.nzones; z++) {
-			Str_PrintfQuiet(ent, sizeof(ent), AC_ZONE "%s", ac.zones[z]);
-			cEntity *e = World_FindEntity(ent);
-			if (e) {
-				Ac_SetI(e, "RadarShow", s->flag == ARENA_FL_CARRIED && !strcmp(s->zone, ac.zones[z]) ? 2 : 0);
-			}
-		}
-		int k = s->carrier - 1;
-		cEntity *c = k >= 0 && s->m[k].slot ? Watch_SlotEntity(s->m[k].slot - 1) : NULL;
-		if (s->flag == ARENA_FL_CARRIED && c) {
-			/* NPostman.TakeFlag: on the carrier's DC_Flag_Player, the model without the pilot for the own one; a link
-			 * before goes first (NPostman.DropFlag) */
-			Str_PrintfQuiet(link, sizeof(link), "%s,DC_Flag_Player", c->name);
-			if (strcmp(ac.link, link)) {
-				if (ac.link[0]) {
-					Ac_SetS(f, "LinkModel", ",");
-				}
-				Ac_Model(f, k == Ac_You() ? "FlagNoUsrModel" : "FlagPilotModel");
-				Ac_SetS(f, "LinkModel", link);
-				Ac_SetI(f, "DeltaOffMul", 4);
-				Ac_SetI(f, "OffMul", 0);
-				Ac_SetI(f, "UseLinkAng", 1);
-				Str_Copy(ac.link, link, sizeof(ac.link));
-			}
-		} else {
-			if (ac.link[0]) {
-				Ac_SetS(f, "LinkModel", ",");
-				Ac_Model(f, "FlagModel");
-				ac.link[0] = 0;
-			}
-			f->pos = p;
-		}
-		/* the way point: the zone for the carrier (its team in TeamPost), else the bag */
-		byte mine = k >= 0 && (k == Ac_You() || ((Ac_Flags() & ARENA_F_TEAM) && Ac_You() >= 0 &&
-			s->m[k].team == s->m[Ac_You()].team));
-		Str_PrintfQuiet(ent, sizeof(ent), AC_ZONE "%s", s->zone);
-		Ac_Way(s->flag == ARENA_FL_CARRIED && mine && s->zone[0] ? ent : AC_FLAG);
-		return;
-	}
-	f->pos = p;
-	Ac_Way(AC_FLAG);
-}
-
-/* -mp2: the replica of the bag on the own ship shows the model the instance named for its carrier (NPostman.TakeFlag's
+/* the replica of the bag on the own ship shows the model the instance named for its carrier (NPostman.TakeFlag's
  * FlagNoUsrModel, REPENT_J_OWNMODEL) */
 static void Ac_OwnBag(void) {
 	char name[96];
@@ -350,30 +221,6 @@ static void Ac_OwnBag(void) {
 }
 
 /* ---- the proxies ---- */
-
-static void Ac_Proxies(void) {
-	static const char *const tg[3] = { "killer", "red", "green" };
-	double now = Ac_Now();
-	if (now < ac.proxyAt && !ac.dirty) {
-		return;
-	}
-	ac.proxyAt = now + AC_PROXY_SECS;
-	for (int k = 0; k < ARENA_MEMBERS; k++) {
-		const ArenaMember *m = &ac.st.m[k];
-		cEntity *e = m->used && m->slot ? Watch_SlotEntity(m->slot - 1) : NULL;
-		if (!e) {
-			continue;
-		}
-		char *cur = NULL;
-		if (!Entity_VarS(e, "Descriptor", &cur, 0) || !cur || strcmp(cur, m->name)) {
-			Ac_SetS(e, "Descriptor", m->name);
-		}
-		cur = NULL;
-		if (!Entity_VarS(e, "TgType", &cur, 0) || !cur || strcmp(cur, tg[m->team])) {
-			Ac_SetS(e, "TgType", tg[m->team]);
-		}
-	}
-}
 
 /* ---- the HUD ---- */
 
@@ -490,35 +337,6 @@ static void Ac_Mission(void) {
 	}
 }
 
-/* Ffa.OnPositionChange: the labels of a change of the lead or of the place (the modes without teams) */
-static void Ac_Places(void) {
-	nativeVal_t list;
-	char text[AC_MSG], place[16];
-	int pos, score, winner;
-	if (Ac_You() < 0 || (ac.st.m[Ac_You()].flags & ARENA_MF_SPECT)) {
-		return;
-	}
-	Ac_Rows(&list, &pos, &score, &winner);
-	Native_Free(&list);
-	if (pos == ac.yourPos && score == ac.yourScore && winner == ac.winner) {
-		return;
-	}
-	if (!(Ac_Flags() & ARENA_F_TEAM)) {
-		if (winner != ac.winner || (score != ac.yourScore && ac.winner != -1)) {
-			Ac_Msg(Script_Lang(winner == -1 ? "Net_Label_Lost_Lead" : winner == 0 ? "Net_Label_Tied_Lead" :
-				"Net_Label_Tied_Leading"), 5.0, 1);
-		} else {
-			Str_PrintfQuiet(place, sizeof(place), pos == 1 ? "1st" : pos == 2 ? "2nd" : "%dth", pos);
-			Arena_Lang(text, sizeof(text), pos < ac.yourPos ? "Net_Label_Up_to" : pos > ac.yourPos ? "Net_Label_Down_to" :
-				"Net_Label_Still_to", place, NULL);
-			Ac_Msg(text, 5.0, 1);
-		}
-	}
-	ac.yourPos = pos;
-	ac.yourScore = score;
-	ac.winner = winner;
-}
-
 /* the free camera of a spectator from the first spawn point (Ffa.CameraSpectator) */
 static void Ac_SpectCam(byte on) {
 	if (on == ac.freeCam) {
@@ -541,7 +359,8 @@ static void Ac_SpectCam(byte on) {
 		c = cWorld_CreateEntity(g_pWorld, AC_CAM, p.x, p.y + 500.0f, p.z, TYEN_FCAM);
 	}
 	if (c) {
-		Ac_SetI(c, "FreeCam", 1);
+		int on = 1;
+		Entity_VarI(c, "FreeCam", &on, 1);
 		cWorld_SetCam(g_pWorld, 0, AC_CAM);
 		Input_SelectActionSetNamed("Racer");
 	}
@@ -586,9 +405,8 @@ static void Ac_Hud(void) {
 
 /* ---- messages ---- */
 
-/* the noise of the end screen (Ffa.EndOfGame) and its end; the old path also fades (-mp2 the instance's fade record) */
+/* the noise of the end screen (Ffa.EndOfGame) and its end (the fade is the instance's record) */
 static void Ac_Noise(byte on) {
-	static const int clear[4] = { 0, 0, 0, 0 }, dark[4] = { 0, 0, 0, 128 };
 	if (g_HeadlessPlay) {
 		return;
 	}
@@ -599,9 +417,6 @@ static void Ac_Noise(byte on) {
 		Mode_GVarSetN("NoiseEndTime", 1.0);
 	} else {
 		Mode_GVarSetN("NoiseFactor", 0);
-	}
-	if (!g_Mp2) {
-		Mode_Fade(0, on ? clear : dark, on ? dark : clear, on ? 1.0 : 0.5);
 	}
 }
 
@@ -619,9 +434,9 @@ static void Ac_OwnDeath(int a, int b) {
 	Con_Printf("arena: %s\n", text);
 }
 
-/* -mp2: the texts and sounds of the events are the instance's records; the HUD's part here: the own death on the
+/* the texts and sounds of the events are the instance's records; the HUD's part here: the own death on the
  * scores, the noise of the end screen */
-static void Ac_EventMp2(int ev, int a, int b, int num) {
+static void Ac_Event(int ev, int a, int b, int num) {
 	int you = Ac_You();
 	if (ev == ARENA_EV_KILL && b == you && you >= 0) {
 		Ac_OwnDeath(a, b);
@@ -633,94 +448,6 @@ static void Ac_EventMp2(int ev, int a, int b, int num) {
 		Ac_Noise(0);
 	} else {
 		Con_Printf("arena: event %d %s %s %d\n", ev, Ac_Name(a), Ac_Name(b), num);
-	}
-}
-
-static void Ac_Event(int ev, int a, int b, int num) {
-	char text[AC_MSG];
-	int you = Ac_You();
-	const ArenaState *s = &ac.st;
-	byte team = (Ac_Flags() & ARENA_F_TEAM) != 0;
-	byte ours = a >= 0 && you >= 0 && (a == you || (team && s->m[a].team == s->m[you].team));
-	if (g_Mp2) {
-		Ac_EventMp2(ev, a, b, num);
-		return;
-	}
-	switch (ev) {
-	case ARENA_EV_KILL:
-		if (b == you && you >= 0) {
-			Ac_OwnDeath(a, b);
-		} else if (a == you && you >= 0 && b >= 0) {
-			Arena_Lang(text, sizeof(text), "Net_Msg_You_Kill", Ac_Name(b), NULL);
-			Ac_Msg(text, 5.0, 0);
-		} else {
-			Con_Printf("arena: %s killed by %s\n", Ac_Name(b), a >= 0 ? Ac_Name(a) : "-");
-		}
-		break;
-	case ARENA_EV_JOIN:
-		if (a == you && num > 0) {
-			ac.rejoinUntil = Ac_Now() + num;
-			ac.lastCount = 0.0;
-		}
-		/* Ffa.PlayerJoinGame (not in the first seconds of the level, Ffa.PlayerMsgShow) */
-		Texts_Fill(text, sizeof(text), s->m[a].team == ARENA_TEAM_RED ? "%s joins red team." : s->m[a].team ==
-			ARENA_TEAM_GREEN ? "%s joins green team." : "%s joins the game.", 0, Ac_Name(a), NULL);
-		Ac_Msg(text, 2.5, 0);
-		break;
-	case ARENA_EV_LEAVE:
-		Texts_Fill(text, sizeof(text), "%s leaves the match.", 0, Ac_Name(a), NULL);
-		Ac_Msg(text, 2.5, 0);
-		break;
-	case ARENA_EV_SPECT:
-		Texts_Fill(text, sizeof(text), "%s becomes spectator.", 0, Ac_Name(a), NULL);
-		Ac_Msg(text, 2.5, 0);
-		break;
-	case ARENA_EV_FLAG:
-		Ac_Sound(ours);
-		if (Ac_Flags() & ARENA_F_POST) {
-			/* NPostman.TakeFlag: the label of the carrier, of its team, of the enemies (team modes) */
-			if (a == you) {
-				Ac_Msg(Script_Lang("Net_Msg_You_HaveFlag"), 5.0, 0);
-			} else if (ours) {
-				Ac_Msg(Script_Lang("Net_Msg_Your_TeamFlag"), 5.0, 0);
-			} else if (team) {
-				Ac_Msg(Script_Lang("Net_Msg_Enemy_TeamFlag"), 5.0, 0);
-			} else {
-				Con_Printf("arena: %s took the bag\n", Ac_Name(a));
-			}
-		} else {
-			Con_Printf("arena: %s took the flag\n", Ac_Name(a));
-		}
-		break;
-	case ARENA_EV_DROP:
-		Ac_Sound(0);
-		Con_Printf("arena: the bag dropped (%s)\n", Ac_Name(a));
-		break;
-	case ARENA_EV_BACK:
-		Ac_Msg(Script_Lang("MP_Arena_BagBack"), 3.0, 0);
-		break;
-	case ARENA_EV_DELIVER:
-		Ac_Sound(ours);
-		Arena_Lang(text, sizeof(text), "MP_Arena_Delivered", Ac_Name(a), NULL);
-		Ac_Msg(text, 3.0, 0);
-		break;
-	case ARENA_EV_WAIT:
-		if (!g_HeadlessPlay) {
-			Mode_Label(0, "Net_Label_Waiting_Challenge", 1);
-		}
-		Con_Printf("arena: waiting for a challenger\n");
-		break;
-	case ARENA_EV_END:
-		/* Ffa.EndOfGame: the screen fades to noise */
-		Con_Printf("arena: the round ended, next %s in %d s\n", s->next, num);
-		Ac_Noise(1);
-		break;
-	case ARENA_EV_START:
-		Con_Printf("arena: round %d\n", num);
-		Ac_Noise(0);
-		break;
-	default:
-		break;
 	}
 }
 
@@ -868,30 +595,11 @@ void Arena_ClientFrame(void) {
 	/* the free camera while there is no own ship and no death camera: a spectator, a player before its first ship
 	 * or at the end of a round */
 	Ac_SpectCam(!own && !Play_DeathCamOn());
-	if (!g_Mp2 && ac.rejoinUntil > 0.0 && now - ac.lastCount >= 1.0) {
-		/* Ffa.RejoinMsg: the count down of a team change */
-		char text[AC_MSG];
-		int left = (int)ceil(ac.rejoinUntil - now);
-		ac.lastCount = now;
-		if (left > 0) {
-			char n[16];
-			Arena_Lang(text, sizeof(text), "Net_Msg_Join_Time", Ac_Num(n, sizeof(n), left), NULL);
-			Ac_Msg(text, 1.0, 0);
-		} else {
-			ac.rejoinUntil = 0.0;
-		}
-	}
 	if (g_HeadlessPlay) {
 		ac.dirty = 0;
 		return;
 	}
-	if (!g_Mp2) {
-		Ac_Flag();
-		Ac_Proxies();
-		Ac_Places();
-	} else {
-		Ac_OwnBag();
-	}
+	Ac_OwnBag();
 	Ac_Hud();
 	ac.dirty = 0;
 }

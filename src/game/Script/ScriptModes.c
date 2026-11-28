@@ -491,10 +491,6 @@ byte Mode_FadeV(long id, const int *from, const int *to, const nativeVal_t *time
 		ScorerFade_Start(&sc->fade, Scorer_PackColor((uint32_t)from[0], (uint32_t)from[1], (uint32_t)from[2], (uint32_t)from[3]),
 			Scorer_PackColor((uint32_t)to[0], (uint32_t)to[1], (uint32_t)to[2], (uint32_t)to[3]), (float)d);
 	}
-	/* not in the original: Coop_Fade (include/scrap/coop.h) */
-	if (!id) {
-		Coop_Fade(from, to, d);
-	}
 	return 1;
 }
 
@@ -987,9 +983,7 @@ byte Mode_SetFX(cEntity *e, const char *type) {
 	if (!Mode_Method(e, "SetFX")) {
 		return 0;
 	}
-	if (g_Mp2) {
-		Pres_FxEnt(PRES_FX_EMBEDDED, e->name, type, 0.0f, 0, NULL);
-	}
+	Pres_FxEnt(PRES_FX_EMBEDDED, e->name, type, 0.0f, 0, NULL);
 	g_PresIn++;
 	Entity_SetEmbeddedFX(e, type);
 	g_PresIn--;
@@ -1630,10 +1624,6 @@ byte Mode_GVarSetI(const char *name, long i) {
 /* ---- the native level files of batch G ---- */
 
 byte Mode_Calls(const char *module, const char *const *lines) {
-	/* not in the original: the scenes of the coop story's clients (include/scrap/coop.h) */
-	if (g_Instance) {
-		Coop_SceneTable(module, lines);
-	}
 	for (; *lines; lines++) {
 		const char *p = *lines, *bar = strchr(p, '|');
 		char name[0x80];
@@ -3092,9 +3082,6 @@ byte Mode_PlayVoice(const nativeVal_t *ch, const nativeVal_t *text) {
 	}
 	SoundSys_PlayVoice(g_pSound, i);
 	SoundSys_SetVoiceString(g_pSound, i, s);
-	if (g_Instance) {
-		Coop_PlayVoice(i);
-	}
 	return 1;
 }
 
@@ -3110,9 +3097,6 @@ byte Mode_OpenVoice(const nativeVal_t *file, const nativeVal_t *ch, const native
 		return 0;
 	}
 	SoundSys_OpenVoice(g_pSound, s, i, a);
-	if (g_Instance) {
-		Coop_OpenVoice(s, i);
-	}
 	return 1;
 }
 
@@ -3744,8 +3728,8 @@ byte Mode_CamLink(const nativeVal_t *link) {
 	Mode_CamName(0, &cam);
 	byte ok = Mode_EntitySeam(&cam, &e);
 	/* not in the original: a player of an instance has no camera there (its client's own camera follows it: the
-	 * metro's elevator ride of a -mp2 player, include/scrap/uichan.h) */
-	if (ok && !(g_Instance && e.type == NV_NONE)) {
+	 * metro's elevator ride of a player, include/scrap/uichan.h) */
+	if (ok && !(Net_Side() == NET_INSTANCE && e.type == NV_NONE)) {
 		ok = Mode_VSet(&e, "EntityLink", link);
 	}
 	Native_Free(&cam);

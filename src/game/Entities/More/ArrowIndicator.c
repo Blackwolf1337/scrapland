@@ -7,6 +7,7 @@
 #include "scrap/arrowindicator.h"
 #include "scrap/console.h"
 #include "scrap/crt.h"
+#include "scrap/game.h"
 #include "scrap/objentity.h"
 #include "scrap/players.h"
 #include "scrap/scrapcollision.h"
@@ -227,7 +228,7 @@ void GameModelList_Free(void) {
 }
 
 void ArrowIndicator_ClearSel(void) {
-	if (Players_Net()) {
+	if (Net_Side() == NET_INSTANCE) {
 		return;
 	}
 	for (cEntity *e = cWorld_GetFirstEntity(g_pWorld); e; e = cEntity_Next(e)) {
@@ -265,7 +266,7 @@ cEntity *ArrowIndicator_FindSel(cEntity *self, float ang) {
 	vec3_t pos;
 	cEntity *sel = NULL;
 
-	if (Players_Net()) {
+	if (Net_Side() == NET_INSTANCE) {
 		ArrowNetSel q = { self, NULL, ang, g_ArrowMaxDist };
 		cWorld_NearEach(g_pWorld, Entity_GetPos(self, &pos), g_ArrowMaxDist + WLife(self)->prim.radius, Arrow_NetSelOne,
 			&q);

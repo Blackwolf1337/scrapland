@@ -11,12 +11,12 @@
  * a startup player of its own: the startup player made there is that player's character (the instance adopts it,
  * src/game/App/Replicate.c), its camera is the camera of view 0 of the player's context.
  *
- * A client of the replication v2 (-mp2, include/scrap/repent.h) on a level with a client part (Lv_Client of
+ * A client of the replication v2 (include/scrap/repent.h) on a level with a client part (Lv_Client of
  * src/game/Script/levels/Levels.h, stage 3.3) runs only the DEF steps, the GROUP steps (a group whose own steps have
  * rows); WORLD and PLAYER_ENTER steps are the server's (the traffic and the rail traffic too, stage 2.2) and come by
  * replication. In place of the level's Map.InitStatus and Map.Init (SIM) it runs the level's client part: the
  * definitions those make (the flags of Init, classes; every world level has one since stage 4.2, a level whose Map is
- * data runs its sections with the definitions only). Every other process, and a -mp2 client of a level without a
+ * data runs its sections with the definitions only). Every other process, and a client of a level without a
  * client part (the menu), runs every step (the stage 3.2 client then deletes what it made, ReplicaEnt_Purge).
  */
 #ifndef SCRAP_INITSTEPS_H
@@ -25,13 +25,13 @@
 #include "scrap/shared.h"
 #include "scrap/scriptnative.h"
 
-/* a level's start (Init(LevelPath), path "Levels/<Level>") begins: the list of its player steps empty, a -mp2
+/* a level's start (Init(LevelPath), path "Levels/<Level>") begins: the list of its player steps empty, a
  * client's start split or not */
 void InitSteps_Begin(const char *path);
-/* the step "File:Module.Func" (its row of initstep.tsv) is called: 1 when it runs now. A -mp2 client with a split
+/* the step "File:Module.Func" (its row of initstep.tsv) is called: 1 when it runs now. A client with a split
  * start runs only DEF and GROUP steps; the instance keeps a PLAYER_ENTER step in the level's list (once, 0) */
 byte InitStep_Now(const char *step);
-/* the start of this level runs the client's steps only (a -mp2 client of a level with a client part) */
+/* the start of this level runs the client's steps only (a client of a level with a client part) */
 byte InitSteps_Client(void);
 /* the client part of the level in place of Map.InitStatus and of Map.Init (their definitions) */
 byte InitSteps_LevelStatus(const nativeVal_t *path);

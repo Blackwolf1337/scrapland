@@ -165,7 +165,7 @@ byte cEntity_Del(cEntity *self) {
 	}
 	Nto1Node_LinkTo(&g_pWorld->deadList, &self->deadNode);
 	/* not in the original: a coop instance tells its clients what its level's start deleted */
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		Coop_EntityGone(self);
 	}
 	return 1;

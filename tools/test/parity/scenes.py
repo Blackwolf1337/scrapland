@@ -4,7 +4,7 @@ second multiplayer design; the games run with the test channel, SCRAP_SCENE_SHOT
 
   scenes.py sp <game> <scene>...                        single player (each after the scene that plays, a level's own)
   scenes.py net <instance game> <level> <player|all> --clients <game>,<game> <scene>... [--out DIR]
-      on a -mp2 instance (player: the context the scene starts in, sandbox); after each scene the instance's audit
+      on an instance (player: the context the scene starts in, sandbox); after each scene the instance's audit
       (pres.unforwarded, pres.double, scene keys) since the scene's start, each client's (pres.double, pres.missing,
       client.fail), and the mirror diff of each client (tools/test/parity/mirror.py) into <out>/<scene>.json
   scenes.py auto <game> [<level>]                       the scenes the level plays itself at its start (Fake, ABIndoor):

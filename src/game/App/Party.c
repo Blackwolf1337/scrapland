@@ -8,6 +8,7 @@
 
 #include "scrap/coop.h"
 #include "scrap/crt.h"
+#include "scrap/game.h"
 #include "scrap/party.h"
 #include "scrap/players.h"
 #include "scrap/replicate.h"
@@ -201,7 +202,7 @@ int Party_Living(int prefer) {
 }
 
 byte Party_AllAt(partyFn_t fn, void *ctx, const char *site) {
-	if (!Coop_On() || !Players_Net() || Players_Current() != PLAYERS_NONE) {
+	if (!Coop_On() || Net_Side() != NET_INSTANCE || Players_Current() != PLAYERS_NONE) {
 		return fn(ctx);
 	}
 	byte ok = 1;

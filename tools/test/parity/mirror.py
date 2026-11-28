@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The mirror diff of the replication v2 (stage 3.2 of the second multiplayer design, include/scrap/repent.h): the
-declared state and the journal of every replicated entity on an instance against what a joined -mp2 client shows.
+declared state and the journal of every replicated entity on an instance against what a joined client shows.
 
 Both sides answer the test channel verb "mirror json" (src/game/App/RepEnt.c, ReplicaEnt.c). The tool takes --samples
 pairs of mirrors (server, then client) --gap seconds apart and reports the differences found in every pair (a

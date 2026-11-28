@@ -2,20 +2,21 @@
  * The players of the network (stages M2b and M3b of the multiplayer plan). Not in the original.
  *
  * Instance (src/game/App/Replicate.c): a connection whose hello asks for a player (NETREP_HELLO_PLAY of
- * include/scrap/netrep.h) gets a player slot of include/scrap/players.h and a Dtritus on foot, named NetPlayer<i>, at
- * the spawn point of the level ("DM_Player_Spawn*", else "DM_Spawn*") with the fewest players near it, on a free place
+ * include/scrap/netrep.h) gets a player slot of include/scrap/players.h and a character on foot (single player's
+ * startup player of the level's player steps, else one of its faction's class), named NetPlayer<i>, at the spawn
+ * point of the level ("DM_Player_Spawn*", else "DM_Spawn*") with the fewest players near it, on a free place
  * there (a spawn point a new character falls from is not used again); it is told the replication slot of its entity
  * in a player message. Its inputs come in its ack messages; every tick, before the frame, each player's input of that
- * tick drives its entity (NetPl_Step). The switch button gets the character into the nearest parked ship ("Parked"
- * of the parkings, no one in it, owned by no other player) within PLAY_BOARD_RADIUS (with none there it calls a new
- * parked ship to a free place beside it: the sandbox has no shop yet; the player owns it, -ships of them at once), or
- * out of the ship (the ship stays parked there). A taken ship gets every weapon and full ammo. A leave removes the
+ * tick drives its entity (NetPl_Step). A free world's players use single player's flows (Rep_SpFlows). In the coop
+ * story the switch button gets the character into the nearest parked ship ("Parked" of the parkings, no one in it,
+ * owned by no other player) within PLAY_BOARD_RADIUS (with none there it calls the party's hangar ship or a new parked
+ * ship to a free place beside it; the player owns it, -ships of them at once), or out of the ship (the ship stays
+ * parked there); a taken ship gets every weapon and full ammo. A leave removes the
  * character (a ship the player was in stays parked); a dead player's entity is left to the game, the death costs of
  * single player apply (-lives, -rebuild; the alarm goes off) and the player comes back on foot after -respawn s (the
  * player message without a slot has the kind NETREP_DEAD: the client's death camera). Hits of the instant-hit weapons
- * (Vulcan, Laser, Tesla, ATPC, Devastator) of a
- * player are checked with the other entities where that player saw them (the lag compensation): the server time the
- * client showed came with its input, and the replication's history of samples gives the positions then. The money,
+ * (Vulcan, Laser, Tesla, ATPC, Devastator) of a player are checked where the others are on the server (the server
+ * time the client showed comes with its input and is counted for the status line, Rep_PlayerShot). The money,
  * the alarm and the ammo of a player go to its client in a status message; the hits of every ship in shots messages
  * (the effects on the proxies); missiles are replicated entities (their proxies are the game's network copies with
  * their effects). The client fires its own instant-hit weapons itself (the effects at once) and launches its missile
@@ -31,13 +32,12 @@
  * go in every ack message. A snapshot record of the own entity is the server's state after the input of its tick:
  * when the predicted state of that tick is further off than PLAY_CORRECT_MIN the entity goes back to the server's
  * state and the inputs after that tick run again (actions and animations are not run again), and the change of the
- * drawn position fades out (NetRepSmooth). The action buttons are not run on the client (the server's hits and
- * projectiles come back replicated).
+ * drawn position fades out (NetRepSmooth).
  *
- * -mp2 (stage 3.5 of the second design, prediction v2): the client runs the buttons of its own entity too but the
+ * Prediction (stage 3.5 of the second design): the client runs the buttons of its own entity too but the
  * flows of the scripts (use, possession: the server starts them, the client sees them start when the server's state
  * comes) and the countermeasure: walking, jumping, a character's action, the boost, the full thrust, the lock, the
- * fire of the instant-hit and missile weapons (NETPL_MP2_LOCAL). With each snapshot the server sends the rollback
+ * fire of the instant-hit and missile weapons (NETPL_LOCAL). With each snapshot the server sends the rollback
  * state of the player's entity after its step of the tick (NETREP_MSG_OWN, NetPl_OwnOf: position, velocity, angles,
  * life, a character's view, fall, walk, energy, its action layers and default loop with their times, a ship's
  * speed, thrust, turns, boost, push, cloud and EMI, the scripted move; NETPL_O_*). The client compares it with its own
@@ -124,7 +124,7 @@ typedef struct NetPlMotion {
 	float thrust, turnSpeedX, turnSpeedY, roll, boost, pushTime;
 	vec3_t push;
 	byte collision[0x20];			/* cVehicleEntity.collision: the state of the world collision */
-	/* the rest of the rollback state (stage 3.5, -mp2) */
+	/* the rest of the rollback state (stage 3.5) */
 	byte full;						/* the fields below were saved */
 	float cloud, emi, noFire, histTime, histSpeed, histAccLen, hitTime;	/* ships */
 	vec3_t histVel, histAcc;
@@ -207,8 +207,8 @@ typedef struct NetPlAccum {
 } NetPlAccum;
 void NetPl_Accumulate(struct cEntity *e, NetPlAccum *a, float dt);
 void NetPl_Input(NetPlAccum *a, NetRepInput *out);
-/* the moves of the frame before the tick's second slot into out->move2 (none since the first slot: its moves); -mp2:
- * the buttons it runs itself first pressed since the first slot into the late bits of out->buttons (NETREP_IN_LATES) */
+/* the moves of the frame before the tick's second slot into out->move2 (none since the first slot: its moves); the
+ * buttons it runs itself first pressed since the first slot into the late bits of out->buttons (NETREP_IN_LATES) */
 void NetPl_InputSlot(const NetPlAccum *a, NetRepInput *out);
 void NetPl_Save(struct cEntity *e, NetPlMotion *m);
 void NetPl_Restore(struct cEntity *e, const NetPlMotion *m);
@@ -219,17 +219,17 @@ int NetPl_OwnDiff(const NetRepOwn *a, const NetRepOwn *b);
 /* a and b are the same state (every value equal, the touch flag aside) */
 byte NetPl_OwnSame(const NetRepOwn *a, const NetRepOwn *b);
 /* the ship states a (the client's) and b (the server's) differ in a timed state a shot's hit sets (a countermeasure's
- * cloud, an EMI: the server's alone on a -mp2 client, Play_IsOwn) */
+ * cloud, an EMI: the server's alone on a client, Play_IsOwn) */
 byte NetPl_OwnEffect(const NetRepOwn *a, const NetRepOwn *b);
 /* the server's state into e (after NetPl_Restore of the client's own state of that tick) */
 void NetPl_OwnApply(struct cEntity *e, const NetRepOwn *o);
-/* -mp2: a random draw (0 to 0x7fff) of e's actions or slot while NetPl_StepPart steps it, the same on the server and
+/* a random draw (0 to 0x7fff) of e's actions or slot while NetPl_StepPart steps it, the same on the server and
  * its client (from the tick and part of the step and the draws before: a random relax or idle of the own character is
  * no correction); 0 when e is not stepped there now (the game's random then) */
 byte NetPl_StepRand(const struct cEntity *e, int *r);
 /* NetPl_StepPart steps e now (what the scripts do to it then, its client's prediction does as well) */
 byte NetPl_Stepping(const struct cEntity *e);
-/* -mp2: e is a player's ship whose step touches the parking boxes (Parking.OnPark at fixed slots of its step, the
+/* e is a player's ship whose step touches the parking boxes (Parking.OnPark at fixed slots of its step, the
  * brake and the start of a parking predicted by its client; the box's own touch leaves it alone) */
 byte NetPl_StepBrakes(const struct cEntity *e);
 /* a parking box: an item with the parking model (on the server and as a replica alike) */
@@ -267,8 +267,8 @@ void Rep_PreFrame(uint64_t tick);
  * ship and Sputnik at the level's parking (Parking.PlayerShip, Sputnik.spt per player), boarding a parked ship by its
  * use arrow (Sputnik.UseShip, Parking.UseShip), parking on a box (Parking.OnPark), with the scripts' UsrControl 0 as
  * the player's slot (Coop_UsrSlot, Coop_UsrRead) and the scripts' new character or ship as the player's (Coop_Adopts):
- * the solo instance and -mp2, not in coop (its own rules) nor the PvP modes; the old path keeps the instance's stand-ins
- * (the switch into the nearest parked ship, a called ship, Sputniks.c) */
+ * every instance but the coop story (its own rules: the switch into the nearest parked ship, a called ship, the party's
+ * hangar ship) and the PvP modes (their garage ships) */
 byte Rep_SpFlows(void);
 /* single player's flows: player i's own entity (its own ship) dies and the scripts delete it in its death
  * (Vehicles.OnDeath losing the hangar's ship): the instance's death of the player now, while the entity is there */
@@ -277,18 +277,17 @@ void Rep_OwnDied(int i);
  * its player; dt its frame time): the step Rep_PreFrame gave it for this frame, NetPl_Step of the tick's input; the
  * solo instance on a tape of single player's frames: the actions of the frame and the frame's slots */
 void Rep_OwnFrame(struct cEntity *e, float dt);
-/* -mp2: the ship e and another ship collided (cVehicleEntity_Touch), or a shot, the Hook or a script pushed it
+/* the ship e and another ship collided (cVehicleEntity_Touch), or a shot, the Hook or a script pushed it
  * (Play_ShotPush, a Vel of the scripts outside its step): when e is a player's entity, its next rollback state says so
  * (NETPL_OF_TOUCHED) */
 void Rep_OwnTouched(struct cEntity *e);
-/* -mp2: the scripts set the place or the angles of e (RepEnt's variable tap): when it is a player's entity, its
+/* the scripts set the place or the angles of e (RepEnt's variable tap): when it is a player's entity, its
  * client takes the next rollback state as a jump (a velocity they set is a world effect its prediction corrects) */
 void Rep_OwnMoved(struct cEntity *e);
-/* the lag compensation around the aim and hit check of an instant-hit weapon of the vehicle v (only for a
- * player's): the other replicated entities where v's client saw them, and back */
-void Rep_RewindBegin(struct cEntity *v);
-void Rep_RewindEnd(struct cEntity *v);
-/* the damage of attacker's weapon may go to victim (outside the instance always, on a -mp2 client never but for
+/* an instant-hit weapon of the vehicle v fired (a player's: its shots and how far behind its client showed the others,
+ * counted for the status line; the hit is checked where the others are on the server) */
+void Rep_PlayerShot(struct cEntity *v);
+/* the damage of attacker's weapon may go to victim (outside the instance always, on a client never but for
  * the own character's punch: counted "client.damage:<weapon>"): the server's PvP setting (Players_MayHurt); a hit of a
  * player is counted and logged ("hit by player") */
 byte Rep_Hurt(struct cEntity *attacker, struct cEntity *victim, const char *weapon);
@@ -302,7 +301,7 @@ void Rep_Shot(struct cEntity *shooter, int weapon, int count, const vec3_t *from
 extern byte g_Play;
 /* a correction runs the own entity's ticks again */
 extern byte g_PlayReplaying;
-/* -mp2: a presentation sink reached in such a replay: counted ("pred.muted:<what>:<site>"), 1 when it is to be skipped
+/* a presentation sink reached in such a replay: counted ("pred.muted:<what>:<site>"), 1 when it is to be skipped
  * (the presentation of the own entity played at the prediction already) */
 byte Play_Mute(const char *what, const char *site);
 
@@ -317,28 +316,28 @@ int Play_Player(void);
 void Play_SetOwn(int player, int slot, int kind, uint32_t tick, const float *phys, int nphys);
 void Play_OwnCreate(int kind, const char *look, uint32_t tick, const NetRepState *st);
 void Play_OwnUpdate(uint32_t tick, const NetRepState *st);
-/* -mp2: the server's rollback state of the own entity (NETREP_MSG_OWN): compared with the prediction of its tick, a
+/* the server's rollback state of the own entity (NETREP_MSG_OWN): compared with the prediction of its tick, a
  * difference beyond the tolerances goes back to it and runs the inputs after it again */
 void Play_OwnState(const uint8_t *data, int size);
 void Play_OwnRemove(void);
-/* the server's own entity left the snapshot (a death, the scripts deleted it); -mp2: kept a moment (Play_Wreck) */
+/* the server's own entity left the snapshot (a death, the scripts deleted it); kept a moment (Play_Wreck) */
 void Play_OwnGone(void);
 /* the status message: the money, the alarm and the ammo of the own player into the world and the own ship (the
  * HUD of single player shows them) */
 void Play_OwnStatus(const NetRepStatus *st);
 struct cEntity *Play_Entity(void);
-/* -mp2: e is the client's own predicted entity; the timed states a shot's hit sets on it (a countermeasure's cloud,
+/* e is the client's own predicted entity; the timed states a shot's hit sets on it (a countermeasure's cloud,
  * an EMI) are the server's there (its rollback state), a replica's hit leaves them */
 byte Play_IsOwn(const struct cEntity *e);
-/* the push of a shot or of the Hook on e: its velocity vel (Obj_SetVel); -mp2: a client's replica of the shot leaves
+/* the push of a shot or of the Hook on e: its velocity vel (Obj_SetVel); a client's replica of the shot leaves
  * the own entity (the push comes with the server's rollback state), the instance marks a player's entity pushed, so
  * its client takes that state as a collision's (Rep_OwnTouched: where the shot was, the server alone knows) */
 void Play_ShotPush(struct cEntity *e, const vec3_t *vel);
-/* -mp2: the client's step of its own ship started a parking on box (Parking_PredictPark, not in a replay): the
+/* the client's step of its own ship started a parking on box (Parking_PredictPark, not in a replay): the
  * parking's camera path at once (Parking_PredictParkCam, pred.flow:park), the server's goes on from it when it comes;
  * without it in PLAY_FLOW_SECS the client gives it up (pred.flow:cancel) */
 void Play_ParkFlow(struct cEntity *ship, struct cEntity *box);
-/* -mp2: the own entity that died a moment ago, for the records of its death by the instance's name (the player message
+/* the own entity that died a moment ago, for the records of its death by the instance's name (the player message
  * of the death comes before them; the server's entity goes inactive, no replica of it may come), NULL */
 struct cEntity *Play_Wreck(const char *name);
 /* the server time (s) the own entity is predicted for now, 0 without one */
@@ -367,7 +366,7 @@ uint32_t Play_Corrections(void);
 /* the own player gone (a travel to another instance) */
 void Play_Reset(void);
 
-/* stage 6b (src/game/App/PlayFlow.c): the flows of the scripts a -mp2 client starts for the eye at the press that
+/* stage 6b (src/game/App/PlayFlow.c): the flows of the scripts a client starts for the eye at the press that
  * starts them on the server (possession: the button of the possession with a victim the own character can take; the
  * use with the arrow on a conversor's option Convert, an elevator's MoveUp/MoveDown/MoveTele or a metro door's
  * Travel): the possession's flash, the camera linked to the machine or elevator, the metro's map, the HUD of a movie

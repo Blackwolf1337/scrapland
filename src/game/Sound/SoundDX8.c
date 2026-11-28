@@ -311,10 +311,8 @@ static int CSoundXBox_PlaySound(CSoundSys *base, const char *name, const cSoundD
 		return 0;
 	}
 	CSoundXBox_Audit("snd.playsound", name, d, NULL);
-	if (g_Mp2) {
-		Pres_Sound3D(name, d);
-		Pres_ClientSound(name);
-	}
+	Pres_Sound3D(name, d);
+	Pres_ClientSound(name);
 	int ch = CSoundXBox_PlayDesc(self, name, d);
 
 	if (handle) {
@@ -329,10 +327,8 @@ static int CSoundXBox_PlayName(CSoundSys *base, const char *name) {
 		return 0;
 	}
 	CSoundXBox_Audit("snd.playname", name, NULL, NULL);
-	if (g_Mp2) {
-		Pres_Sound2D(name, 0, 0);
-		Pres_ClientSound(name);
-	}
+	Pres_Sound2D(name, 0, 0);
+	Pres_ClientSound(name);
 	return CSoundXBox_PlayVPF(self, name, 0, 0, 1.0f);
 }
 
@@ -342,10 +338,8 @@ static int CSoundXBox_Play(CSoundSys *base, const char *name, int volume, int pa
 		return 0;
 	}
 	CSoundXBox_Audit("snd.play", name, NULL, NULL);
-	if (g_Mp2) {
-		Pres_Sound2D(name, volume, pan);
-		Pres_ClientSound(name);
-	}
+	Pres_Sound2D(name, volume, pan);
+	Pres_ClientSound(name);
 	return CSoundXBox_PlayVPF(self, name, volume, pan, 1.0f);
 }
 
@@ -357,10 +351,8 @@ static int CSoundXBox_PlayAt(CSoundSys *base, const char *name, const vec3_t *po
 		return 0;
 	}
 	CSoundXBox_Audit("snd.playat", name, NULL, pos);
-	if (g_Mp2) {
-		Pres_SoundAt(name, pos, volume);
-		Pres_ClientSound(name);
-	}
+	Pres_SoundAt(name, pos, volume);
+	Pres_ClientSound(name);
 	cSoundDesc_Init(&d);
 	cSoundDesc_SetPos(&d, pos);
 	d.volume += volume;

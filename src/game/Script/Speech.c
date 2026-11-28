@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "scrap/coop.h"
+#include "scrap/game.h"
 #include "scrap/players.h"
 #include "scrap/scrap.h"
 #include "scrap/script.h"
@@ -48,7 +49,7 @@ static int sp_depth;
 /* an entry begins: in the world's context of an instance the player of the site's rule (Players_ActingAt) */
 static void Sp_Push(const char *site) {
 	int cur = Players_Current();
-	int in = Players_Net() && cur == PLAYERS_NONE ? Players_ActingAt(site) : cur;
+	int in = Net_Side() == NET_INSTANCE && cur == PLAYERS_NONE ? Players_ActingAt(site) : cur;
 	if (sp_depth < SP_DEPTH) {
 		sp_was[sp_depth] = cur;
 	}
@@ -780,7 +781,7 @@ static byte Sp_Msg(const char *key) {
  * SelectedEntity, which OnSpeech sets until AbortSpeech): busy for the player me, who gets single player's answer of a
  * character that cannot talk now. 1 busy, 0 free, -1 with the error */
 static int Sp_Busy(const nativeVal_t *me, const nativeVal_t *ch) {
-	if (!Players_Net() || !Native_True(me) || !Native_True(ch)) {
+	if (Net_Side() != NET_INSTANCE || !Native_True(me) || !Native_True(ch)) {
 		return 0;
 	}
 	nativeVal_t sel = { 0 }, name = { 0 };
@@ -842,7 +843,7 @@ static byte Sp_AutoSpeech(const nativeVal_t *a) {
 	modeVals_t t = { .n = 0 };
 	nativeVal_t *ch = Mode_V(&t), *type = Mode_V(&t), *routines = Mode_V(&t), *f = Mode_V(&t), *msg = Mode_V(&t), *ans = Mode_V(&t);
 	nativeVal_t *me = Mode_V(&t);
-	if (Players_Net()) {
+	if (Net_Side() == NET_INSTANCE) {
 		int busy = Mode_EntitySeam(&a[0], me) && Mode_EntitySeam(&a[1], ch) ? Sp_Busy(me, ch) : -1;
 		if (busy) {
 			return Mode_Done(&t, busy > 0);
@@ -1136,10 +1137,6 @@ static byte Sp_ForceRemoteCom(const nativeVal_t *text, const nativeVal_t *head, 
 		}
 		if (!Mode_HeadMonitor(model, txt, index)) {
 			return Mode_Done(&t, 0);
-		}
-		int k = 0;
-		if (model->type == NV_STR && txt->type == NV_STR && Native_ArgInt(index, &k)) {
-			Coop_RemoteHead(Native_Text(model), Native_Text(txt), k);
 		}
 	}
 	Mode_ModPut(SP, "OnEndOfSpeech", after);

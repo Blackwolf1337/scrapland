@@ -132,7 +132,7 @@ static void FX_DtritusKillRun(cEntity *d, cEntity *e) {
 }
 
 void FX_DtritusKill(cEntity *d, cEntity *e) {
-	if (g_Mp2 && d && e) {
+	if (d && e) {
 		Pres_FxEnt(PRES_FX_KILL, d->name, e->name, 0.0f, 0, NULL);
 	}
 	g_PresIn++;

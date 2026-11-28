@@ -2,7 +2,7 @@
  * The cutscenes of the game (src/game/Script/SceneList.c): each scene with its level, the mission that plays it, the
  * function of the level's scripts that loads its classes (Scene.Load, the actors, their actions and timed events: a
  * data section or a call table) and its actors. The debug menu, the test verb "scene" and the client of the second
- * multiplayer design (include/scrap/netscene.h: a -mp2 client loads the classes of the server's scene itself, tag
+ * multiplayer design (include/scrap/netscene.h: a client loads the classes of the server's scene itself, tag
  * SCENE of tools/script/netclass/module.tsv) use it. Not in the original.
  */
 #ifndef SCRAP_SCENELIST_H

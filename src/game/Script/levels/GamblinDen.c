@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "scrap/coop.h"
+#include "scrap/game.h"
 #include "scrap/input.h"
 #include "scrap/scrap.h"
 #include "scrap/replicate.h"
@@ -590,13 +591,13 @@ static byte Den_InitC(const nativeVal_t *a, nativeVal_t *out) {
 	}
 	/* not in the original: a watcher's characters are proxies of the instance's, whose life is the instance's
 	 * (include/scrap/replicate.h) */
-	if (!g_Watch && !Den_Life()) {
+	if (Net_Side() != NET_CLIENT && !Den_Life()) {
 		return 0;
 	}
 	if (!Mode_EntSetS("DM_Door_GamblinDenChupito_00", "OnObjSlot", "") || !Mode_EntSetI("DM_Door_Teleporter_00", "Active", 0)) {
 		return 0;
 	}
-	for (int i = 0; !g_Watch && i < 7; i++) {
+	for (int i = 0; Net_Side() != NET_CLIENT && i < 7; i++) {
 		int on = LvN_GTrue("Map", flags[i]);
 		if (on < 0 || (on && !(i == 0 || i >= 5 ? Den_Chat(two[i][0], two[i][1]) : Den_ChatOrDance(two[i][0], two[i][1])))) {
 			return 0;

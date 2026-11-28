@@ -152,7 +152,7 @@ byte cCamControl_VarS(cEntity *self, const char *name, char **s, int set) {
 	if (!strcmp(name, "EntityLink")) {
 		if ((byte)set) {
 			CamCtl_SetTarget(self, *s);
-			/* not in the original: a player's camera of a -mp2 instance to its client (the conversor's and the
+			/* not in the original: a player's camera of an instance to its client (the conversor's and the
 			 * elevator's camera, include/scrap/netscene.h) */
 			NetScene_CamVar(self, name, 0.0, *s);
 		} else {

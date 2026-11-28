@@ -38,6 +38,7 @@
 #include "scrap/vehicleentity.h"
 #include "scrap/walkcharentity.h"
 #include "scrap/world.h"
+#include "game/App/NetInt.h"
 
 #define TR_MSG 512
 #define TR_CHANNEL 0				/* REP_CH_RELIABLE, also the coordinator's */
@@ -664,7 +665,7 @@ static byte Tr_SuperDeal(const char *level, char *deal, int cap) {
 
 byte Travel_QLoad(const char *map) {
 	int i = Players_Current();
-	if (!g_Mp2 || !Rep_SpFlows() || i < 0 || i >= PLAYERS_MAX) {
+	if (!Rep_SpFlows() || i < 0 || i >= PLAYERS_MAX) {
 		return 0;
 	}
 	const char *s = strrchr(map, '/');
@@ -709,7 +710,7 @@ byte Travel_QLoad(const char *map) {
 }
 
 byte Travel_SessionEnd(byte won) {
-	if (!g_Mp2 || !Rep_SpFlows() || !strchr(Instance_Id(), COORD_SESSION)) {
+	if (!Rep_SpFlows() || !strchr(Instance_Id(), COORD_SESSION)) {
 		return 0;
 	}
 	for (int i = 0; i < PLAYERS_MAX; i++) {
@@ -925,14 +926,10 @@ void Travel_TestUse(int player, const char *entity, const char *option) {
 		return;
 	}
 	cArrowIndicator *a = &WLife(t)->arrow;
-	if (option && *option) {
-		for (int k = 0; k < a->nOpt; k++) {
-			if (!strncmp(cArrowIndicator_GetOpt(a, k), option, strlen(option))) {
-				a->iOpt = k;
-			}
+	for (int k = 0; option && *option && k < a->nOpt; k++) {
+		if (!strncmp(cArrowIndicator_GetOpt(a, k), option, strlen(option))) {
+			a->iOpt = k;
 		}
-	} else {
-		Coop_BeforeUse(player, t);
 	}
 	if (Places_TestUse(player, t, a->iOpt) || Sputniks_Use(player, t)) {
 		return;

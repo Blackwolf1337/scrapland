@@ -27,6 +27,7 @@
 #include "scrap/script.h"
 #include "scrap/texts.h"
 #include "scrap/travel.h"
+#include "game/App/NetInt.h"
 
 #define JOIN_RETRY_MS 3000			/* the coordinator is tried again this often */
 #define JOIN_TRIES 5				/* times before the first ticket */
@@ -168,11 +169,6 @@ static void Join_Host(void) {
 		if (join.hostFraglimit > 0) {
 			Str_PrintfQuiet(cfg.instArgs, sizeof(cfg.instArgs), "-fraglimit:%d", join.hostFraglimit);
 		}
-	}
-	/* the replication v2 (include/scrap/repent.h) on the instances too */
-	if (g_Mp2) {
-		size_t n = strlen(cfg.instArgs);
-		Str_PrintfQuiet(cfg.instArgs + n, (int)(sizeof(cfg.instArgs) - n), "%s-mp2", n ? " " : "");
 	}
 	if (join.hostPvp >= 0) {
 		cfg.pvp = join.hostPvp;

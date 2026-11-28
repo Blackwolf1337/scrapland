@@ -1,9 +1,9 @@
 #!/bin/bash
-# The weapon scenario of the multiplayer rewrite (plan mp2, stage 4.1): every weapon fired by a test bot on a -mp2
+# The weapon scenario of the multiplayer rewrite (plan mp2, stage 4.1): every weapon fired by a test bot on an
 # client against another player, with the mirror diff of both clients and the sound and effect census against single
 # player.
 #
-#   weapons.sh fight <out> <weapon>...    per weapon a -mp2 instance of DownTown, client A (SCRAP_PLAYBOT=1 with the
+#   weapons.sh fight <out> <weapon>...    per weapon an instance of DownTown, client A (SCRAP_PLAYBOT=1 with the
 #                                         weapon and its countermeasure) and client B (SCRAP_PLAYBOT=target), headless;
 #                                         both go into their own ships, then every tenth of the fight the instance puts
 #                                         A's ship level beside B's (test line goto) and sets B's life to 1, so the
@@ -46,18 +46,18 @@ fight() {
 	rm -f "$fifo"
 	mkfifo "$fifo"
 	(cd "$gi/Bin" && exec "${env[@]}" XDG_DATA_HOME="$gi/xdg-data" timeout -k 3 $((secs + 400)) ./ScrapC \
-		-instance:$level -port:$port -bind:127.0.0.1 -id:$level -mode:sandbox -mp2 0<> "$fifo" > "$log.i.log" 2>&1) &
+		-instance:$level -port:$port -bind:127.0.0.1 -id:$level -mode:sandbox 0<> "$fifo" > "$log.i.log" 2>&1) &
 	pi=$!
 	timeout 120 bash -c "until timeout 5 python3 '$root/tools/test/channel.py' '$gi' -i $level 'audit reset' \
 		> /dev/null 2>&1; do timeout 1 tail -f /dev/null; true; done" || { echo "$weap: no instance"; kill $pi; return 1; }
 	(cd "$gb/Bin" && exec "${env[@]}" XDG_DATA_HOME="$gb/xdg-data" SCRAP_PLAYBOT=target timeout -k 3 $((secs + 350)) \
-		./ScrapC -play:127.0.0.1 -port:$port -imap:Levels/$level -headless -name:target -mp2 < /dev/null \
+		./ScrapC -play:127.0.0.1 -port:$port -imap:Levels/$level -headless -name:target < /dev/null \
 		> "$log.b.log" 2>&1) &
 	pb=$!
 	timeout 150 bash -c "until grep -q 'level running' '$log.b.log'; do timeout 1 tail -f /dev/null; true; done"
 	(cd "$ga/Bin" && exec "${env[@]}" XDG_DATA_HOME="$ga/xdg-data" SCRAP_PLAYBOT=1 SCRAP_PLAYBOT_WEAPONS=$weap \
 		SCRAP_PLAYBOT_CM=1 timeout -k 3 $((secs + 300)) ./ScrapC -play:127.0.0.1 -port:$port -imap:Levels/$level \
-		-headless -name:shooter -mp2 < /dev/null > "$log.a.log" 2>&1) &
+		-headless -name:shooter < /dev/null > "$log.a.log" 2>&1) &
 	pa=$!
 	timeout 150 bash -c "until grep -q 'level running' '$log.a.log'; do timeout 1 tail -f /dev/null; true; done"
 	pause 5

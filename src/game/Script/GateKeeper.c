@@ -20,6 +20,7 @@
  * MODE_CBAPPLYSEQV, Mode_CallArgs), else they are called the Python way; EndOfSpeech is put into Speech as the object
  * it is (OBJLIB 5 (9c)).
  */
+#include "scrap/game.h"
 #include "scrap/scrap.h"
 #include "scrap/replicate.h"
 #include "scrap/script.h"
@@ -109,7 +110,7 @@ static byte Gk_SetDoor(const nativeVal_t *name, const nativeVal_t *door, const n
 	nativeVal_t defPass = { 0 }, defClosed = { 0 }, d = { 0 };
 	/* not in the original: a watcher's gatekeepers are proxies of the instance's, which guard the doors there
 	 * (include/scrap/replicate.h) */
-	if (g_Watch) {
+	if (Net_Side() == NET_CLIENT) {
 		return 1;
 	}
 	/* the defaults: the attribute DoNothingFunc of the module when the call comes, as the C port read it */
@@ -254,7 +255,7 @@ static byte GateKeeper_DoorFoe_E(const nativeVal_t *a, int n, nativeVal_t *out) 
 		return Port_Arity(n, 2);
 	}
 	Native_SetInt(&zero, 0);
-	if (g_Watch) {
+	if (Net_Side() == NET_CLIENT) {
 		return 1;
 	}
 	return Mode_AtSet(GK, "GateKeepers", &a[0], "FoeType", &a[1]) && Mode_AtSet(GK, "GateKeepers", &a[0], "MPass", &zero);

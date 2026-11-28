@@ -48,11 +48,11 @@
 #include "scrap/walkcharentity.h"
 #include "scrap/weaps2.h"
 #include "scrap/world.h"
+#include "game/App/NetInt.h"
 
 #define REP_CONNS 1024				/* NET2_MAX_CONNS */
-#define REP_HASH (2 * NETREP_MAX_ENTS)	/* pointer table, twice the slots */
 #define REP_NAME 64
-#define REP_REWIND_MAX 0.5					/* s the lag compensation goes back at most */
+#define REP_REWIND_MAX 0.5					/* s of the client's view a shot counts at most (the status line) */
 #define REP_PARK_HEIGHT 1500.0f			/* units above the floor a ship left by its player is parked at most */
 #define REP_SPAWNS 32					/* spawn points of a level kept */
 #define REP_SPAWN_CROWD 2500.0f			/* units around a spawn point its players are counted in */
@@ -72,17 +72,9 @@
 #define REP_CHAR_CLEAR 120.0f			/* units a character's place keeps from walls and others */
 #define REP_SHIP_CLEAR 450.0f			/* and a called ship's */
 
-typedef struct RepEnt {
-	cEntity *e;						/* NULL: the slot has no entity of this world */
-	char name[REP_NAME];
-	int look;
-	uint32_t gen;					/* entities the slot had (SCRAP_REPLOG) */
-} RepEnt;
-
 typedef struct RepConn {
 	NetRepClient *c;
 	int player;						/* its player, -1 for a watcher */
-	byte statics;					/* the static records were sent (at its first ack: its level runs) */
 	NetRepClientStats last;			/* at the last status line */
 } RepConn;
 
@@ -121,14 +113,9 @@ typedef struct RepPlayer {
 	NetRepInput stepIn;				/* the input its entity steps with in this frame (Rep_OwnFrame) */
 	byte step;						/* that step is due */
 	uint64_t stepTick;				/* the tick of its entity's last step */
-	uint8_t moved;					/* the scripts' moves of its entity (-mp2: its rollback state says so) */
-	byte touched;					/* -mp2: rollback states left that carry a collision with another ship (REP_TOUCHED) */
+	uint8_t moved;					/* the scripts' moves of its entity (its rollback state says so) */
+	byte touched;					/* rollback states left that carry a collision with another ship (REP_TOUCHED) */
 } RepPlayer;
-
-typedef struct RepRewind {
-	cEntity *e;
-	vec3_t pos;
-} RepRewind;
 
 typedef struct RepShot {
 	cEntity *shooter, *target;		/* compared only: read while World_FindEntity of the name is them */
@@ -138,21 +125,9 @@ typedef struct RepShot {
 } RepShot;
 
 #define REP_SHOTS 512				/* hits of the weapons kept between two snapshots */
-#define REP_STATICS 4096			/* items of the level's start */
-#define REP_RECORDS 2048			/* things of the level's start sent as static records */
-#define REP_RECORD_TICKS 15			/* ticks between the looks at their changes */
-
-/* a thing of the level's start that is not replicated (Rep_Open): a static record for the clients */
-typedef struct RepRecord {
-	cEntity *e;						/* compared only: read while World_FindEntity(name) is it */
-	char name[REP_RECORD_NAME];
-	byte active, gone;
-} RepRecord;
 
 static struct {
 	NetRepServer *srv;
-	RepEnt ent[NETREP_MAX_ENTS];
-	int16_t hash[REP_HASH];			/* slot by pointer, -1 empty */
 	RepConn conn[REP_CONNS];
 	RepPlayer pl[PLAYERS_MAX];
 	int watchers, players;
@@ -162,8 +137,6 @@ static struct {
 	float spawnYaw[REP_SPAWNS];
 	byte spawnBad[REP_SPAWNS];		/* a character fell from there (REP_SPAWN_FALL) */
 	int nspawns, spawnNext;
-	RepRewind rewind[NETREP_MAX_ENTS];
-	int rewound;
 	RepShot shots[REP_SHOTS];
 	int nshots;
 	uint32_t shotsLost;				/* more than REP_SHOTS between two snapshots */
@@ -172,13 +145,7 @@ static struct {
 	uint32_t snapTick;				/* snapshots so far: tick * SNAP_HZ / TICK_HZ */
 	uint64_t gatherNs, buildNs, gatherMax, buildMax;
 	uint32_t snaps;
-	FILE *log;
-	byte logTried;
 	uint8_t msgs[NETREP_MAX_MSGS][NETREP_MSG_MAX];
-	uint32_t statics[REP_STATICS];	/* Rep_Open */
-	int nstatic;
-	RepRecord rec[REP_RECORDS];
-	int nrec;
 } rep;
 
 /* the sandbox options of the command line (Rep_ParseParam) */
@@ -217,398 +184,10 @@ byte Rep_ParseParam(const char *param, const char *ext) {
 
 /* ---- the entities ---- */
 
-static uint32_t Rep_PtrHash(const void *p) {
-	uintptr_t v = (uintptr_t)p;
-	v ^= v >> 17;
-	v *= (uintptr_t)0x9e3779b97f4a7c15ull;
-	return (uint32_t)(v >> 7) & (REP_HASH - 1);
-}
-
-static void Rep_HashBuild(void) {
-	for (int i = 0; i < REP_HASH; i++) {
-		rep.hash[i] = -1;
-	}
-	for (int s = 0; s < NETREP_MAX_ENTS; s++) {
-		if (rep.ent[s].e) {
-			uint32_t h = Rep_PtrHash(rep.ent[s].e);
-			while (rep.hash[h] >= 0) {
-				h = (h + 1) & (REP_HASH - 1);
-			}
-			rep.hash[h] = (int16_t)s;
-		}
-	}
-}
-
-/* the slot of the entity of the last snapshot (same pointer and name), -1 */
-static int Rep_Find(const cEntity *e) {
-	if (!rep.srv) {
-		return -1;
-	}
-	if (g_Mp2) {
-		return RepEnt_Slot(e);
-	}
-	for (uint32_t h = Rep_PtrHash(e);; h = (h + 1) & (REP_HASH - 1)) {
-		int s = rep.hash[h];
-		if (s < 0) {
-			return -1;
-		}
-		if (rep.ent[s].e == e && !strncmp(rep.ent[s].name, e->name, REP_NAME - 1)) {
-			return s;
-		}
-	}
-}
-
 int Rep_SlotOf(const cEntity *e) {
-	return e ? Rep_Find(e) : -1;
+	return e && rep.srv ? RepEnt_Slot(e) : -1;
 }
 
-/* the items the level's start made (every game makes them too): their names, hashed and sorted */
-static uint32_t Rep_NameHash(const char *s) {
-	uint32_t h = 2166136261u;
-	for (; *s; s++) {
-		h = (h ^ (uint8_t)*s) * 16777619u;
-	}
-	return h;
-}
-
-static int Rep_CmpU32(const void *a, const void *b) {
-	uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
-	return x < y ? -1 : x > y;
-}
-
-static byte Rep_StaticItem(const cEntity *e) {
-	uint32_t h = Rep_NameHash(e->name);
-	return rep.nstatic && bsearch(&h, rep.statics, (size_t)rep.nstatic, sizeof(h), Rep_CmpU32) != NULL;
-}
-
-static const char *Rep_ModelPath(cEntity *e);
-
-/* the things a static record is sent for: items, machines and doors (with life, not ships or characters), objects */
-static byte Rep_RecordKind(cEntity *e) {
-	const char *cls = Entity_GetClassName(e);
-	return Entity_IsType(e, "item") || !strcmp(cls, "Obj") ||
-		(Entity_IsType(e, TYEN_WITH_LIFE) && !Entity_IsType(e, TYEN_CAR) && !Entity_IsType(e, TYEN_WALKCHAR));
-}
-
-void Rep_Open(void) {
-	rep.nstatic = rep.nrec = 0;
-	for (cEntity *e = cWorld_GetFirstEntity(g_pWorld); e; e = cEntity_Next(e)) {
-		if (e->deadNode.target || !e->name || strlen(e->name) >= REP_RECORD_NAME) {
-			continue;
-		}
-		if (Entity_IsType(e, "item") && rep.nstatic < REP_STATICS) {
-			rep.statics[rep.nstatic++] = Rep_NameHash(e->name);
-		}
-		if (Rep_RecordKind(e) && rep.nrec < REP_RECORDS) {
-			RepRecord *r = &rep.rec[rep.nrec++];
-			r->e = e;
-			Str_Copy(r->name, e->name, REP_RECORD_NAME);
-			r->active = e->active;
-			r->gone = 0;
-		}
-	}
-	qsort(rep.statics, (size_t)rep.nstatic, sizeof(*rep.statics), Rep_CmpU32);
-}
-
-/* the static records into reliable messages of at most REP_RECORD_MSG bytes for the connection */
-#define REP_RECORD_MSG 1100
-static void Rep_SendRecords(Net2Host *host, int conn) {
-	uint8_t buf[REP_RECORD_MSG + 600];
-	NetRepBuf w;
-	int count = 0;
-
-	NetRepBuf_Init(&w, buf, sizeof(buf));
-	NetRep_PutU8(&w, REP_MSG_STATICS);
-	NetRep_PutU8(&w, 0);
-	for (int i = 0; i <= rep.nrec; i++) {
-		RepRecord *r = i < rep.nrec ? &rep.rec[i] : NULL;
-		if (r && (r->gone || World_FindEntity(r->name) != r->e)) {
-			continue;
-		}
-		if (count && (!r || count == 255 || w.size > REP_RECORD_MSG)) {
-			buf[1] = (uint8_t)count;
-			Net2_Send(host, conn, REP_CH_RELIABLE, buf, w.size);
-			NetRepBuf_Init(&w, buf, sizeof(buf));
-			NetRep_PutU8(&w, REP_MSG_STATICS);
-			NetRep_PutU8(&w, 0);
-			count = 0;
-		}
-		if (!r) {
-			break;
-		}
-		cEntity *e = r->e;
-		const char *model = Entity_IsType(e, "Obj") ? Rep_ModelPath(e) : "";
-		cWithLifeEntity *wl = Entity_IsType(e, TYEN_WITH_LIFE) ? WLife(e) : NULL;
-		const char *act = wl && wl->actCtrl && wl->actCtrl->cls ? wl->actCtrl->cls->name : "";
-		NetRep_PutStr(&w, e->name);
-		NetRep_PutStr(&w, Entity_GetClassName(e));
-		NetRep_PutStr(&w, model);
-		NetRep_PutStr(&w, act);
-		NetRep_PutSVar(&w, NetRep_QPos(e->pos.x));
-		NetRep_PutSVar(&w, NetRep_QPos(e->pos.y));
-		NetRep_PutSVar(&w, NetRep_QPos(e->pos.z));
-		const vec3_t *a = Entity_IsType(e, "Obj") ? &Obj(e)->ang : &(vec3_t){ 0.0f, 0.0f, 0.0f };
-		NetRep_PutU16(&w, NetRep_QAng(a->x));
-		NetRep_PutU16(&w, NetRep_QAng(a->y));
-		NetRep_PutU16(&w, NetRep_QAng(a->z));
-		NetRep_PutU8(&w, e->active ? REP_STATIC_ON : REP_STATIC_OFF);
-		count++;
-	}
-}
-
-/* the changes of the static records since the last look (on, off, gone) to every client that has them */
-static void Rep_RecordChanges(Net2Host *host) {
-	uint8_t buf[REP_RECORD_MSG + 300];
-	NetRepBuf w;
-	int count = 0;
-
-	NetRepBuf_Init(&w, buf, sizeof(buf));
-	NetRep_PutU8(&w, REP_MSG_STATICSET);
-	NetRep_PutU8(&w, 0);
-	for (int i = 0; i <= rep.nrec; i++) {
-		RepRecord *r = i < rep.nrec ? &rep.rec[i] : NULL;
-		int st = -1;
-		if (r && !r->gone) {
-			cEntity *e = World_FindEntity(r->name);
-			if (e != r->e || e->deadNode.target) {
-				r->gone = 1;
-				st = REP_STATIC_GONE;
-			} else if (e->active != r->active) {
-				r->active = e->active;
-				st = e->active ? REP_STATIC_ON : REP_STATIC_OFF;
-			}
-		}
-		if (count && (!r || count == 255 || w.size > REP_RECORD_MSG)) {
-			buf[1] = (uint8_t)count;
-			for (int c = 0; c < REP_CONNS; c++) {
-				if (rep.conn[c].c && rep.conn[c].statics) {
-					Net2_Send(host, c, REP_CH_RELIABLE, buf, w.size);
-				}
-			}
-			NetRepBuf_Init(&w, buf, sizeof(buf));
-			NetRep_PutU8(&w, REP_MSG_STATICSET);
-			NetRep_PutU8(&w, 0);
-			count = 0;
-		}
-		if (st >= 0) {
-			NetRep_PutStr(&w, r->name);
-			NetRep_PutU8(&w, (uint32_t)st);
-			count++;
-		}
-	}
-}
-
-static int Rep_Kind(cEntity *e) {
-	if (e->deadNode.target) {
-		return 0;
-	}
-	if (Entity_IsType(e, "item")) {
-		return Rep_StaticItem(e) ? 0 : NETREP_ITEM;
-	}
-	if (Entity_IsType(e, TYEN_CAR)) {
-		return NETREP_SHIP;
-	}
-	if (Entity_IsType(e, TYEN_MISSILE)) {
-		return NETREP_MISSILE;
-	}
-	return Entity_IsType(e, TYEN_WALKCHAR) ? NETREP_CHAR : 0;
-}
-
-/* the path the model of an object was loaded from (CGameModel_Name is only its file name), "" */
-static const char *Rep_ModelPath(cEntity *e) {
-	CGameModel *m = &Obj(e)->model;
-	const char *path = CGameModel_IsLoaded(m) && m->Model->scene ? m->Model->scene->name : "";
-	return path ? path : "";
-}
-
-static const char *Rep_VarS(cEntity *e, const char *name) {
-	char *s = NULL;
-	return Entity_VarS(e, name, &s, 0) && s ? s : "";
-}
-
-/* how the watcher builds the proxy: S|model|pilot|motor 0..3|class|weapon slots, C|class or
- * M|model|MISSILE_WEAP_|MISSILE_FX_|level */
-void Rep_LookOf(cEntity *e, int kind, char *out, int size) {
-	if (kind == NETREP_ITEM) {
-		Str_PrintfQuiet(out, size, "I|%s", Rep_ModelPath(e));
-		return;
-	}
-	if (kind == NETREP_MISSILE) {
-		const cMissileEntity *m = Missile(e);
-		Str_PrintfQuiet(out, size, "M|%s|%d|%d|%d", Rep_ModelPath(e), m->weap, m->fx, m->level);
-		return;
-	}
-	cWithLifeEntity *w = WLife(e);
-	const char *cls = w->actCtrl && w->actCtrl->cls ? w->actCtrl->cls->name : "";
-
-	if (kind == NETREP_CHAR) {
-		Str_PrintfQuiet(out, size, "C|%s", cls);
-		return;
-	}
-	/* the rail traffic (its AI states, the traffic's embedded effect of EmbeddedFXVehicle.c): T, the client's copy has no
-	 * AI and shows the effect by cVehicleTraffic.active */
-	cAIVehicle *ai = Entity_GetAI(e);
-	int st = ai ? cAIVehicle_GetState(ai) : -1;
-	Str_PrintfQuiet(out, size, "S|%s|%s|%s|%s|%s|%s|%s|%s|%s", Rep_ModelPath(e),
-		Rep_VarS(e, "MPil0"), Rep_VarS(e, "MEng0"), Rep_VarS(e, "MEng1"), Rep_VarS(e, "MEng2"), Rep_VarS(e, "MEng3"),
-		cls, cWeaponManager_GetWeapList(&Veh(e)->weapons), st == AIV_TRAFFIC || st == AIV_TRAFFIC_INDOOR ? "T" : "");
-}
-
-/* the index + 1 of the action in its class, 0 none */
-uint16_t Rep_ActIndex(const cActClass *cls, const cAction *a) {
-	uint16_t i = 1;
-	for (const cAction *x = cls->first; x; x = x->next, i++) {
-		if (x == a) {
-			return i;
-		}
-	}
-	return 0;
-}
-
-float Rep_SampleDtOf(cEntity *e) {
-	cSlotController *sc = Obj(e)->slot;
-	/* a player's entity is stepped at the tick (NetPl_Step) */
-	if (Obj(e)->netStep) {
-		return 0.0f;
-	}
-	float t = sc ? sc->time : 0.0f;
-	return t < 0.0f ? 0.0f : t;
-}
-
-void Rep_StateOf(cEntity *e, int kind, NetRepState *s) {
-	cWithLifeEntity *w = WLife(e);
-	cObjEntity *o = Obj(e);
-
-	memset(s, 0, sizeof(*s));
-	s->pos[0] = NetRep_QPos(e->pos.x);
-	s->pos[1] = NetRep_QPos(e->pos.y);
-	s->pos[2] = NetRep_QPos(e->pos.z);
-	s->vel[0] = NetRep_QVel(o->vel.x);
-	s->vel[1] = NetRep_QVel(o->vel.y);
-	s->vel[2] = NetRep_QVel(o->vel.z);
-	s->ang[0] = NetRep_QAng(o->ang.x);
-	s->ang[1] = NetRep_QAng(o->ang.y);
-	s->ang[2] = NetRep_QAng(o->ang.z);
-	float dt = Rep_SampleDtOf(e) * 1000.0f;
-	s->dt = (uint16_t)(dt > 65535.0f ? 65535.0f : dt + 0.5f);
-	s->flags = e->active ? NETREP_FL_ACTIVE : 0;
-	if (kind == NETREP_ITEM) {
-		return;
-	}
-	if (kind == NETREP_MISSILE) {
-		/* a missile: its bees in life, the slot + 1 of the entity that fired it in view[0] */
-		cEntity *parent = Missile(e)->parent[0] ? World_FindEntity(Missile(e)->parent) : NULL;
-		int ps = parent ? Rep_Find(parent) : -1;
-		int n = Missile(e)->swarmCount;
-		s->life = (int16_t)(n > 32767 ? 32767 : n < 0 ? 0 : n);
-		s->view[0] = (uint16_t)(ps + 1);
-		return;
-	}
-	s->life = (int16_t)(w->life > 32767 ? 32767 : w->life < -32768 ? -32768 : w->life);
-	s->flags |= Players_Of(e) >= 0 ? NETREP_FL_PLAYER : 0;
-	if (kind == NETREP_SHIP) {
-		cVehicleEntity *v = (cVehicleEntity *)e;
-		s->ctrl[0] = NetRep_QCtrl(v->controls.acc);
-		s->ctrl[1] = NetRep_QCtrl(v->controls.str);
-		s->weapon = (uint8_t)v->weapons.curWeap;
-		s->flags |= (v->controls.fire ? NETREP_FL_FIRE : 0) | (cVehicleEntity_InPlace(e) ? NETREP_FL_INPLACE : 0) |
-			Faction_Flags(e);
-		return;
-	}
-	cWalkCharEntity *c = WChar(e);
-	s->flags |= (c->falling ? NETREP_FL_FALLING : 0) | (c->walking ? NETREP_FL_WALKING : 0) | Faction_Flags(e);
-	s->view[0] = NetRep_QAng(c->view.x);
-	s->view[1] = NetRep_QAng(c->view.y);
-	cActCtrl *ctrl = w->actCtrl;
-	if (ctrl && ctrl->cls) {
-		for (int l = 0; l < NETREP_LAYERS; l++) {
-			const cActLayer *ly = &ctrl->layers[l];
-			if (ly->on && ly->action) {
-				s->act[l] = Rep_ActIndex(ctrl->cls, ly->action);
-				float t = ly->time * 1000.0f;
-				s->actTime[l] = t > 0.0f ? (uint32_t)(t + 0.5f) : 0;
-			}
-		}
-	}
-}
-
-/* the snapshot: the states of the entities into the server, slots for new ones */
-static void Rep_Gather(uint64_t tick) {
-	char look[NETREP_LOOK_MAX + 1];
-	static byte seen[NETREP_MAX_ENTS];
-	NetRepState st;
-
-	if (g_Mp2) {
-		RepEnt_Gather(rep.srv, (uint32_t)tick);
-		return;
-	}
-	NetRepSrv_Begin(rep.srv, (uint32_t)tick);
-	memset(seen, 0, sizeof(seen));
-	for (cEntity *e = cWorld_GetFirstEntity(g_pWorld); e; e = cEntity_Next(e)) {
-		int kind = Rep_Kind(e);
-		if (!kind) {
-			continue;
-		}
-		Rep_LookOf(e, kind, look, sizeof(look));
-		int known = NetRepSrv_NumLooks(rep.srv);
-		int id = NetRepSrv_Look(rep.srv, look);
-		if (id < 0) {
-			continue;
-		}
-		if (id >= known) {
-			Con_Printf("replication: look %d %s\n", id, look);
-		}
-		int s = Rep_Find(e);
-		if (s >= 0 && (seen[s] || rep.ent[s].look != id)) {
-			s = -1;			/* rebuilt with another look: a new entity for the watchers */
-		}
-		if (s < 0) {
-			s = NetRepSrv_FreeSlot(rep.srv);
-			if (s < 0) {
-				continue;
-			}
-			rep.ent[s].e = e;
-			Str_Copy(rep.ent[s].name, e->name, REP_NAME);
-			rep.ent[s].look = id;
-			rep.ent[s].gen++;
-		}
-		seen[s] = 1;
-		Rep_StateOf(e, kind, &st);
-		NetRepSrv_Set(rep.srv, s, kind, id, &st);
-	}
-	NetRepSrv_End(rep.srv);
-	for (int s = 0; s < NETREP_MAX_ENTS; s++) {
-		if (!seen[s]) {
-			rep.ent[s].e = NULL;
-		}
-	}
-	Rep_HashBuild();
-}
-
-/* SCRAP_REPLOG: the sample of each replicated entity of the world now */
-static void Rep_Log(uint64_t tick) {
-	if (!rep.logTried) {
-		rep.logTried = 1;
-		const char *path = getenv("SCRAP_REPLOG");
-		if (path && *path) {
-			rep.log = fopen(path, "w");
-		}
-		if (rep.log) {
-			fputs("time,slot,x,y,z,gen\n", rep.log);
-		}
-	}
-	if (!rep.log) {
-		return;
-	}
-	for (cEntity *e = cWorld_GetFirstEntity(g_pWorld); e; e = cEntity_Next(e)) {
-		int s = Rep_Kind(e) ? Rep_Find(e) : -1;
-		if (s >= 0) {
-			double t = (double)tick / INSTANCE_TICK_HZ + Rep_SampleDtOf(e);
-			fprintf(rep.log, "%.4f,%d,%.2f,%.2f,%.2f,%u\n", t, s, (double)e->pos.x, (double)e->pos.y, (double)e->pos.z,
-				rep.ent[s].gen);
-		}
-	}
-}
 
 /* ---- the players ---- */
 
@@ -741,10 +320,10 @@ static void Rep_SetVarS(cEntity *e, const char *var, const char *value) {
 static void Rep_SetOwn(RepPlayer *pl, cEntity *e) {
 	pl->own = e;
 	Str_Copy(pl->ownName, e ? e->name : "", sizeof(pl->ownName));
-	/* -mp2: the player's follow camera (its viewer, include/scrap/viewers.h) follows its new entity, as single player's
+	/* the player's follow camera (its viewer, include/scrap/viewers.h) follows its new entity, as single player's
 	 * scripts point it at a new character or ship; a character the instance made itself (a rebody of the factions, a
 	 * respawn) or a switch of the instance left it on the old one */
-	cPlayer *c = g_Mp2 ? Players_Ctx((int)(pl - rep.pl)) : NULL;
+	cPlayer *c = Players_Ctx((int)(pl - rep.pl));
 	cEntity *cam = c && e && c->camName[0] ? World_FindEntity(c->camName) : NULL;
 	if (cam && Entity_IsType(cam, FCAM_CLASSNAME) && cCamEntity_GetTarget(cam) != e) {
 		cCamEntity_SetTarget(cam, e);
@@ -951,7 +530,10 @@ static void Rep_Loadout(cEntity *ship) {
 static int Rep_ShipPrice(cEntity *v) {
 	nativeVal_t out, n;
 	int price = 0;
-	const char *model = Rep_VarS(v, "Model");
+	char *model = NULL;
+	if (!Entity_VarS(v, "Model", &model, 0) || !model) {
+		model = "";
+	}
 
 	Native_SetNone(&out);
 	Native_SetNone(&n);
@@ -1266,7 +848,7 @@ static byte Rep_UsesDoor(cEntity *e) {
 }
 
 byte Rep_SpFlows(void) {
-	return g_Instance && (g_Mp2 || g_InputTape == INPUTTAPE_SOLO) && !Coop_On() && !Arena_On();
+	return g_Instance && !Coop_On() && !Arena_On();
 }
 
 /* player i's own ship and Sputnik as single player's at the level's start: at the parking nearest to its character
@@ -1328,19 +910,14 @@ static int Rep_Join(int conn) {
 		Travel_Joined(i);
 		Coop_Joined(i);
 		Pres_Joined(i);
-		/* single player's own ship and Sputnik at the parking; the old path: the sandbox and freeroam's player who
-		 * arrives on foot in an outdoor level finds its own ship beside it (include/scrap/sputniks.h) */
+		/* single player's own ship and Sputnik at the parking */
 		if (Rep_SpFlows()) {
 			if (Sputniks_Outdoor() && NetPl_Kind(Rep_Own(pl)) == NETREP_CHAR) {
 				Rep_SpShip(i);
 			}
-			if (g_Mp2 && conn >= 0) {
+			if (conn >= 0) {
 				Rep_SpChallenge(i);
 			}
-		} else if (Places_On() && Sputniks_Outdoor() && NetPl_Kind(Rep_Own(pl)) == NETREP_CHAR) {
-			int was = Players_Enter(i);
-			Rep_CallShip(i, Rep_Own(pl), 1);
-			Players_Leave(was);
 		}
 		return i;
 	}
@@ -1404,7 +981,6 @@ static void Rep_Leave(int i) {
 	Viewers_SetFree(i, NULL, NULL);
 	Rep_DropOwn(i);
 	Rep_DropCorpse(pl);
-	Sputniks_Left(i);
 	if (Rep_SpFlows()) {
 		Rep_SpLeave(i);
 	}
@@ -1466,10 +1042,6 @@ cEntity *Rep_ReplaceShip(int i, cEntity *old) {
 	return ship;
 }
 
-int Rep_EntitySlot(cEntity *e) {
-	return e ? Rep_Find(e) : -1;
-}
-
 int Rep_PlayerConn(int i) {
 	return i >= 0 && i < PLAYERS_MAX && rep.pl[i].used ? rep.pl[i].conn : -1;
 }
@@ -1497,7 +1069,7 @@ void Rep_Respawn(int i) {
 void Rep_Placed(int i) {
 	if (i >= 0 && i < PLAYERS_MAX) {
 		rep.pl[i].spawnAt = -1;
-		/* -mp2: its client takes the next rollback state as a jump, not a correction */
+		/* its client takes the next rollback state as a jump, not a correction */
 		rep.pl[i].moved++;
 	}
 }
@@ -1653,7 +1225,7 @@ void Rep_PreFrame(uint64_t tick) {
 			/* a Sputnik's use is the hangar's (include/scrap/sputniks.h), the character steps as its client's does */
 			in.buttons &= (uint16_t)~NETREP_IN_ACT3;
 		} else if (use && Rep_UsesDoor(e)) {
-			Coop_BeforeUse(i, WChar(e)->listenOn && WChar_Listen(e) ? WChar_Listen(e) : WChar_Victim(e));
+			/* a door, a talk: the game's use in the entity's step */
 		} else if ((in.buttons & NETREP_IN_SWITCH) && !(pl->buttons & NETREP_IN_SWITCH) && !Arena_On() &&
 			!Rep_SpFlows()) {
 			pl->buttons = in.buttons;
@@ -1669,7 +1241,6 @@ void Rep_PreFrame(uint64_t tick) {
 		Players_Cur()->input = NULL;
 	}
 	Players_Leave(prev);
-	Sputniks_Frame();
 }
 
 void Rep_OwnFrame(cEntity *e, float dt) {
@@ -1722,11 +1293,7 @@ byte Rep_Command(const char *line) {
 	return 1;
 }
 
-/* the lag compensation: the other entities at the server time the shooter's client showed them */
-void Rep_RewindBegin(cEntity *v) {
-	vec3_t p;
-
-	rep.rewound = 0;
+void Rep_PlayerShot(cEntity *v) {
 	int i = g_Instance && rep.srv ? Players_Of(v) : -1;
 	if (i < 0 || !rep.pl[i].used) {
 		return;
@@ -1738,33 +1305,11 @@ void Rep_RewindBegin(cEntity *v) {
 	pl->shots++;
 	pl->rewindSum += now - t;
 	pl->rewindN++;
-	for (int s = 0; s < NETREP_MAX_ENTS; s++) {
-		/* the entities of the last snapshot: one may be gone since (World_FindEntity of its name is not it) */
-		cEntity *e = rep.ent[s].e;
-		if (!e || e == v || World_FindEntity(rep.ent[s].name) != e || e->deadNode.target ||
-			!NetRepSrv_PosAt(rep.srv, s, t, &p.x)) {
-			continue;
-		}
-		rep.rewind[rep.rewound].e = e;
-		rep.rewind[rep.rewound].pos = e->pos;
-		rep.rewound++;
-		e->pos = p;
-	}
-}
-
-void Rep_RewindEnd(cEntity *v) {
-	if (!rep.rewound || Players_Of(v) < 0) {
-		return;
-	}
-	for (int k = 0; k < rep.rewound; k++) {
-		rep.rewind[k].e->pos = rep.rewind[k].pos;
-	}
-	rep.rewound = 0;
 }
 
 byte Rep_Hurt(cEntity *attacker, cEntity *victim, const char *weapon) {
-	if (g_Mp2 && g_Watch && strcmp(weapon, "Punch")) {
-		/* a -mp2 client: the damage of the weapons is the server's (its replicas take the server's life) */
+	if (g_Watch && strcmp(weapon, "Punch")) {
+		/* a client: the damage of the weapons is the server's (its replicas take the server's life) */
 		NetAudit_Name(NA_CREATE, "client.damage:", weapon);
 		return 0;
 	}
@@ -1818,7 +1363,7 @@ static void Rep_SendStatus(Net2Host *host, int i, cEntity *e) {
 	}
 }
 
-/* -mp2: the rollback state of the player's entity after its step of this tick and the rest of the frame (stage
+/* the rollback state of the player's entity after its step of this tick and the rest of the frame (stage
  * 3.5): its client compares its prediction of the tick with it */
 static void Rep_SendOwn(Net2Host *host, RepPlayer *pl, cEntity *e) {
 	NetRepOwn o;
@@ -1862,13 +1407,13 @@ static void Rep_TellSlots(Net2Host *host) {
 			continue;
 		}
 		cEntity *e = pl->own && Players_Get(i) == pl->own ? pl->own : NULL;
-		int slot = e ? Rep_Find(e) : -1;
+		int slot = e ? Rep_SlotOf(e) : -1;
 		int kind = e ? NetPl_Kind(e) : pl->dead ? NETREP_DEAD : 0;
 		if (e) {
 			NetRepSrv_SetView(rep.conn[pl->conn].c, e->pos.x, e->pos.y, e->pos.z, 0.0f);
 		}
 		Rep_SendStatus(host, i, e);
-		if (g_Mp2 && e && slot == pl->told && pl->stepTick == rep.tick) {
+		if (e && slot == pl->told && pl->stepTick == rep.tick) {
 			Rep_SendOwn(host, pl, e);
 		}
 		if (slot == pl->told) {
@@ -1917,12 +1462,12 @@ static void Rep_SendShots(Net2Host *host) {
 	for (int i = 0; i < rep.nshots; i++) {
 		RepShot *x = &rep.shots[i];
 		/* the entities may be gone since their shot */
-		int slot = World_FindEntity(x->shooterName) == x->shooter ? Rep_Find(x->shooter) : -1;
+		int slot = World_FindEntity(x->shooterName) == x->shooter ? Rep_SlotOf(x->shooter) : -1;
 		if (slot < 0) {
 			continue;
 		}
 		NetRepShot *w = &rep.wire[n];
-		int t = x->target && World_FindEntity(x->targetName) == x->target ? Rep_Find(x->target) : -1;
+		int t = x->target && World_FindEntity(x->targetName) == x->target ? Rep_SlotOf(x->target) : -1;
 		w->slot = (uint16_t)slot;
 		w->weapon = x->weapon;
 		w->count = x->count;
@@ -2001,13 +1546,11 @@ static void Rep_Hello(Net2Host *host, int conn, uint32_t rate, int flags) {
 
 	if (!rep.srv) {
 		rep.srv = NetRepSrv_Create();
-		Rep_HashBuild();
 	}
 	if (!rep.srv) {
 		return;
 	}
 	if (!rep.conn[conn].c) {
-		rep.conn[conn].statics = 0;
 		rep.conn[conn].c = NetRepSrv_AddClient(rep.srv, rate ? rate : NETREP_RATE_DEFAULT);
 		if (!rep.conn[conn].c) {
 			return;
@@ -2073,10 +1616,6 @@ byte Rep_Message(Net2Host *host, int conn, int channel, const uint8_t *data, int
 	if (data[0] == NETREP_MSG_ACK &&
 		NetRep_ReadAckInput(data, size, &newest, &bits, view, in, NETREP_INPUT_REDUNDANCY, &n, &shown, dir, &posed)) {
 		NetRepSrv_Ack(rep.srv, rep.conn[conn].c, newest, bits);
-		if (!rep.conn[conn].statics && !g_Mp2) {
-			rep.conn[conn].statics = 1;
-			Rep_SendRecords(host, conn);
-		}
 		int i = rep.conn[conn].player;
 		if (i < 0) {
 			NetRepSrv_SetView(rep.conn[conn].c, view[0], view[1], view[2], 0.0f);
@@ -2097,10 +1636,6 @@ byte Rep_Message(Net2Host *host, int conn, int channel, const uint8_t *data, int
 void Rep_Tick(Net2Host *host, uint64_t tick) {
 	int sizes[NETREP_MAX_MSGS];
 
-	Rep_Log(tick);
-	if (rep.watchers && tick % REP_RECORD_TICKS == 0 && !g_Mp2) {
-		Rep_RecordChanges(host);
-	}
 	uint32_t due = (uint32_t)(tick * NETREP_SNAP_HZ / NETREP_TICK_HZ);
 	if (!rep.watchers || due == rep.snapTick) {
 		rep.snapTick = due;
@@ -2108,14 +1643,12 @@ void Rep_Tick(Net2Host *host, uint64_t tick) {
 	}
 	rep.snapTick = due;
 	uint64_t t0 = Plat_RealNs();
-	Rep_Gather(tick);
+	RepEnt_Gather(rep.srv, (uint32_t)tick);
 	Rep_TellSlots(host);
 	Rep_SendShots(host);
 	uint64_t t1 = Plat_RealNs();
-	if (g_Mp2) {
-		RepEnt_Flush(host, REP_CONNS);
-		Pres_Flush(host);
-	}
+	RepEnt_Flush(host, REP_CONNS);
+	Pres_Flush(host);
 	for (int i = 0; i < REP_CONNS; i++) {
 		if (!rep.conn[i].c) {
 			continue;
@@ -2124,9 +1657,7 @@ void Rep_Tick(Net2Host *host, uint64_t tick) {
 		for (int m = 0; m < n; m++) {
 			Net2_Send(host, i, REP_CH_UNRELIABLE, rep.msgs[m], sizes[m]);
 		}
-		if (g_Mp2) {
-			RepEnt_Sent(host, i, rep.conn[i].c);
-		}
+		RepEnt_Sent(host, i, rep.conn[i].c);
 	}
 	uint64_t t2 = Plat_RealNs();
 	rep.gatherNs += t1 - t0;
@@ -2143,7 +1674,7 @@ static void Rep_PlayerStatus(int i) {
 	cEntity *e = Rep_Own(pl);
 	const cAlarm *a = Players_Alarm(i);
 	Con_Printf("  player %d (%s): %u inputs, %u late, %u again, %u missed, %u stale, lead avg %.2f ticks, %u shots %u "
-		"hits, rewind avg %.0f ms, %u boards %u leaves, money %d, alarm %.2f%s, at %.0f %.0f %.0f\n", i,
+		"hits, shot view avg %.0f ms, %u boards %u leaves, money %d, alarm %.2f%s, at %.0f %.0f %.0f\n", i,
 		e ? e->name : "-", got, b->late - l->late, b->dup - l->dup, b->missed - l->missed, pl->stale,
 		leadN ? (double)(b->leadSum - l->leadSum) / leadN : 0.0, pl->shots, pl->hits,
 		pl->rewindN ? pl->rewindSum * 1000.0 / pl->rewindN : 0.0, pl->boards, pl->leaves, Players_Money(i),
@@ -2188,8 +1719,4 @@ void Rep_Status(double secs) {
 void Rep_Close(void) {
 	NetRepSrv_Destroy(rep.srv);
 	rep.srv = NULL;
-	if (rep.log) {
-		fclose(rep.log);
-		rep.log = NULL;
-	}
 }

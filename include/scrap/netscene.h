@@ -1,8 +1,8 @@
 /*
- * The cutscenes in every mode of the second multiplayer design (stage 4.5, -mp2; src/game/App/NetScene.c). Not in
+ * The cutscenes in every mode of the second multiplayer design (stage 4.5; src/game/App/NetScene.c). Not in
  * the original.
  *
- * The scene tables (the Scene module, tag SCENE) load on both sides; the server starts a scene. On a -mp2 instance
+ * The scene tables (the Scene module, tag SCENE) load on both sides; the server starts a scene. On an instance
  * Scene.Play runs as in single player: the scene entity (DM_Scene_<name>) and its actors are entities of the server,
  * replicated as every entity (their action classes are the scene's). Then a scene record (pres.h, PRES_O_SCENE: the
  * scene's name, its entity, the server's tick, the flags below) goes to the scene's audience. The client of each
@@ -83,7 +83,7 @@ struct cEntity;
 
 /* ---- instance ---- */
 
-/* a -mp2 instance: the scene's presentation is the client's (Scene.c runs it inside Pres_Derive) */
+/* an instance: the scene's presentation is the client's (Scene.c runs it inside Pres_Derive) */
 byte NetScene_Derives(void);
 /* a scene plays on this instance with an audience */
 byte NetScene_On(void);
@@ -129,7 +129,7 @@ void NetScene_ClientEnd(const char *cls);
 void NetScene_ClientPath(const char *name, const netScenePath_t *path);
 /* a setting of the own camera (PRES_O_CAMVAR; s: an entity name of the server, else the number f) */
 void NetScene_ClientCamVar(const char *name, const char *s, float f);
-/* -mp2: a camera path the client starts itself for the eye (Play.c: the boarding at the use's press): the path entity,
+/* a camera path the client starts itself for the eye (Play.c: the boarding at the use's press): the path entity,
  * its time 0, which the caller fills and puts on view 0; the server's path of the flow, when it comes, goes on from
  * where it is (its points, the later time of the two); Done: no path of the server is waited for any more */
 struct cEntity *NetScene_ClientOwnPath(void);

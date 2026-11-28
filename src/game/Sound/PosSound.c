@@ -381,7 +381,7 @@ static void Sound_StopTalk(void) {
 	g_WarnVoiceVolume = g_WarnVoiceVolumeDef;
 }
 
-/* the talk voice's delay before it plays and its stop before it played: a -mp2 instance keeps them per player's
+/* the talk voice's delay before it plays and its stop before it played: an instance keeps them per player's
  * context, as its voices (include/scrap/pres.h), the last for the world's and single player */
 typedef struct {
 	float delay;
@@ -398,7 +398,7 @@ static talkDelay_t *Sound_TalkDelay(void) {
 
 static void Sound_TalkDoneHere(const char *name);
 
-/* the talk voice name has ended: stops it, or later when it has not started yet (a -mp2 instance: for every player
+/* the talk voice name has ended: stops it, or later when it has not started yet (an instance: for every player
  * that hears it) */
 void Sound_TalkDone(const char *name) {
 	Sound_TalkDoneHere(name);
@@ -561,7 +561,7 @@ static byte Sound_VoiceHears(cEntity *sp, byte anm, byte abort) {
 	return (float)__builtin_sqrt((double)(dy * dy + dx * dx + dz * dz)) < g_MaxPoliceWarnDist;
 }
 
-/* a -mp2 instance, the world's context: the talk voice of speaker sp for every player that hears it (single player's
+/* an instance, the world's context: the talk voice of speaker sp for every player that hears it (single player's
  * checks with each player's talk, voice and alarm), each in its context, so the record goes to that player */
 static byte Sound_PlayVoiceAll(cEntity *sp, const char *event, const char *arg, int force, byte anm, byte abort) {
 	char file[0x80];
@@ -595,7 +595,7 @@ static byte Sound_PlayVoiceAll(cEntity *sp, const char *event, const char *arg, 
 /* the talk voice of the character name for event (in an alarm, or "AnmStr" and "Abort" always): the file arg (in
  * VoicePath with force, else StreamPath) or a warning of its type (Gear, Police, the generic ones) picked by the count;
  * not while another one talks, in slow motion, for the player itself (but "AnmStr") or too far away. 1 if it opens.
- * Not in the original: a -mp2 instance gives the voice to the players that hear it (in a player's context: that
+ * Not in the original: an instance gives the voice to the players that hear it (in a player's context: that
  * player, in the world's: each one near, Sound_PlayVoiceAll) */
 byte Sound_PlayVoice(const char *name, const char *event, const char *arg, int force) {
 	char file[0x80], buf[0x80];
@@ -668,9 +668,7 @@ byte Sound_PlayVoice(const char *name, const char *event, const char *arg, int f
 
 void Sound_OpenTalk(const char *file, const char *speaker, int arg) {
 	NetAudit_Talk("talkvoice", "%s %s", speaker, file);
-	if (g_Mp2) {
-		Pres_Talk(file, speaker, arg);
-	}
+	Pres_Talk(file, speaker, arg);
 	g_PresIn++;
 	SoundSys_OpenVoice(g_pSound, file, TALK_VOICE, arg);
 	g_PresIn--;
@@ -679,7 +677,7 @@ void Sound_OpenTalk(const char *file, const char *speaker, int arg) {
 	g_TalkStop = 0;
 }
 
-/* the talk voice plays after its delay (stops when it was stopped before); a -mp2 instance's client plays it after
+/* the talk voice plays after its delay (stops when it was stopped before); an instance's client plays it after
  * the same delay from the talk record itself, so the instance's play is not sent */
 static void Sound_UpdateTalk(float dt) {
 	char cur[0x80];

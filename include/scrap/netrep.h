@@ -377,7 +377,7 @@ int NetRep_ReadAck(const uint8_t *data, int size, uint16_t *newest, uint32_t *bi
 #define NETREP_IN_OPTNEXT_SHIFT 7
 #define NETREP_IN_OPTPREV_SHIFT 9
 #define NETREP_IN_OPTS 0x0780
-/* -mp2: the buttons a client runs itself (action or fire, lock, boost, full thrust) first pressed after the tick's
+/* the buttons a client runs itself (action or fire, lock, boost, full thrust) first pressed after the tick's
  * first slot was taken, one bit each: the tick's second slot takes them too (as single player's slot takes the
  * controls of its frame) */
 #define NETREP_IN_LATE_ACT 0x0800
@@ -419,7 +419,7 @@ int8_t NetRep_QMove(float v);		/* -1..1 */
 int16_t NetRep_QRot(float v);
 /* an ack with the client's inputs, newest first (n <= NETREP_INPUT_REDUNDANCY), and the server time it shows the
  * other entities at (ms); with dir (not NULL) the pose of the client's camera: view its place and dir its direction
- * (length 1; a -mp2 player without an entity, include/scrap/viewers.h) */
+ * (length 1; a player without an entity, include/scrap/viewers.h) */
 int NetRep_WriteAckInput(uint8_t *buf, int cap, uint16_t newest, uint32_t bits, const float *view,
 	const NetRepInput *in, int n, uint32_t shownMs, const float *dir);
 /* the inputs of an ack (0 in *n for an ack without), up to max, and the camera's direction into dir (*posed 1) when it
@@ -524,7 +524,7 @@ const NetRepInput *NetRepPredHist_Input(const NetRepPredHist *h, uint32_t tick);
 /* the distance between the server's position of tick and the predicted one; -1 when that tick is not kept */
 float NetRepPredHist_Error(const NetRepPredHist *h, uint32_t tick, const float *serverPos);
 
-/* The rollback state of a player's own entity (stage 3.5 of the second design, -mp2): the server's state after its
+/* The rollback state of a player's own entity (stage 3.5 of the second design): the server's state after its
  * step with the input of tick, sent to the player's client with each snapshot ('R', unreliable). The values are the
  * game's (include/scrap/play.h NETPL_O_*): f the floats of the kind, act the action layers (the action's index + 1,
  * 0 off) and the default loop. moved counts the moves of the entity outside its step (the scripts set its place:

@@ -1,7 +1,7 @@
 /*
  * The factions of the freeroam mode in the game: the instance's side (membership, abilities, crimes and the wanted
  * level, the status to the clients) and the client's (the keys, the text line, the siren of the players' ships), see
- * include/scrap/faction.h. A player's state is its context's (cPlayer.fac); -mp2 sends the status through the
+ * include/scrap/faction.h. A player's state is its context's (cPlayer.fac); the instance sends the status through the
  * presentation interface and takes the keys through the UI channel. Not in the original.
  */
 #include <math.h>
@@ -561,17 +561,10 @@ uint64_t Faction_DownedTicks(int i) {
 
 /* ---- the messages to the client ---- */
 
-/* a status message to player i: -mp2 as a record of the presentation interface (include/scrap/pres.h), in order with
- * the player's other records, else on the faction's own channel */
+/* a status message to player i: a record of the presentation interface (include/scrap/pres.h), in order with the
+ * player's other records */
 static void Fr_Out(int i, const uint8_t *buf, int size) {
-	if (g_Mp2) {
-		Pres_Bytes(PRES_O_FACTION, (uint64_t)1 << i, buf, size);
-		return;
-	}
-	int conn = Rep_PlayerConn(i);
-	if (conn >= 0 && Instance_Host()) {
-		Net2_Send(Instance_Host(), conn, REP_CH_RELIABLE, buf, size);
-	}
+	Pres_Bytes(PRES_O_FACTION, (uint64_t)1 << i, buf, size);
 }
 
 static void Fr_SendText(int i, int kind, int text, int num, const char *name, const char *name2) {
@@ -610,7 +603,7 @@ void Fr_News(int text, int num, const char *name, const char *name2) {
 	Con_Printf("factions: news: %s\n", line);
 }
 
-/* -mp2: the effect through its own sink, which sends it to the players near (include/scrap/pres.h) as single player
+/* the effect through its own sink, which sends it to the players near (include/scrap/pres.h) as single player
  * plays it */
 static void Fr_FxSink(int fx, cEntity *a, cEntity *b) {
 	switch (fx) {
@@ -641,28 +634,8 @@ static void Fr_FxSink(int fx, cEntity *a, cEntity *b) {
 }
 
 void Fr_Fx(int fx, cEntity *a, cEntity *b) {
-	uint8_t buf[8];
-	NetRepBuf w;
-	if (g_Mp2) {
-		if (b && (a || fx == FFX_REVIVE || fx == FFX_HEAL)) {
-			Fr_FxSink(fx, a, b);
-		}
-		return;
-	}
-	if (!Instance_Host()) {
-		return;
-	}
-	NetRepBuf_Init(&w, buf, sizeof(buf));
-	NetRep_PutU8(&w, FACTION_MSG_STATUS);
-	NetRep_PutU8(&w, FACTION_ST_FX);
-	NetRep_PutU8(&w, (uint32_t)fx);
-	NetRep_PutU16(&w, (uint32_t)(Rep_SlotOf(a) + 1));
-	NetRep_PutU16(&w, (uint32_t)(Rep_SlotOf(b) + 1));
-	for (int i = 0; i < PLAYERS_MAX && !w.bad; i++) {
-		int conn = Players_Get(i) ? Rep_PlayerConn(i) : -1;
-		if (conn >= 0) {
-			Net2_Send(Instance_Host(), conn, REP_CH_RELIABLE, buf, w.size);
-		}
+	if (Instance_Host() && b && (a || fx == FFX_REVIVE || fx == FFX_HEAL)) {
+		Fr_FxSink(fx, a, b);
 	}
 }
 
@@ -1219,17 +1192,6 @@ void Faction_Key(int i, int a) {
 	Fr_Request(i, a);
 }
 
-byte Faction_Message(Net2Host *host, int conn, const uint8_t *data, int size) {
-	(void)host;
-	if (size < 1 || data[0] != FACTION_MSG_REQ) {
-		return 0;
-	}
-	if (size >= 2) {
-		Fr_Request(Rep_ConnPlayer(conn), data[1]);
-	}
-	return 1;
-}
-
 /* ---- the crimes and the wanted level ---- */
 
 /* the faction of an entity that is not a player's (its class, else the model of a ship or the pilot's class) */
@@ -1611,53 +1573,6 @@ byte Faction_OwnAsleep(void) {
 	return (frc.own & NETREP_FL_ASLEEP) != 0;
 }
 
-/* an effect between the entities of two slots */
-static void Fr_ClientFx(int fx, int sa, int sb) {
-	cEntity *a = Watch_SlotEntity(sa - 1), *b = Watch_SlotEntity(sb - 1);
-	if ((a && !Entity_IsType(a, TYEN_WITH_LIFE)) || (b && !Entity_IsType(b, TYEN_WITH_LIFE)) || g_HeadlessPlay) {
-		return;
-	}
-	switch (fx) {
-	case FFX_HEAL:
-		if (b) {
-			FX_BishopSellLife(a, b);
-		}
-		break;
-	case FFX_RAY:
-		if (a && b) {
-			FX_BishopRay(a, b, &b->pos);
-		}
-		break;
-	case FFX_REVIVE:
-		if (b) {
-			FX_BishopSellLife(NULL, b);
-		}
-		break;
-	case FFX_STEAL:
-		if (a && b) {
-			FX_BankerSteal(a, b);
-		}
-		break;
-	case FFX_SUCK:
-		if (a && b) {
-			FX_BankMasterSuction(a, b);
-		}
-		break;
-	case FFX_MONEY:
-		if (a && b) {
-			FX_MoneyTransfer(a, b, 1.0f);
-		}
-		break;
-	case FFX_PHOTO:
-		if (a && b) {
-			FX_BertoFlash(a, b);
-		}
-		break;
-	default:
-		break;
-	}
-}
-
 void Faction_ClientMessage(const uint8_t *data, int size) {
 	char name[64], name2[64], text[FR_TEXT];
 	NetRepReader r;
@@ -1689,13 +1604,6 @@ void Faction_ClientMessage(const uint8_t *data, int size) {
 			frc.jobLeft);
 		return;
 	}
-	if (data[1] == FACTION_ST_FX) {
-		int fx = (int)NetRep_GetU8(&r), sa = (int)NetRep_GetU16(&r), sb = (int)NetRep_GetU16(&r);
-		if (!r.bad) {
-			Fr_ClientFx(fx, sa, sb);
-		}
-		return;
-	}
 	if (data[1] != FACTION_ST_NOTICE && data[1] != FACTION_ST_NEWS) {
 		return;
 	}
@@ -1720,9 +1628,9 @@ void Faction_ClientMessage(const uint8_t *data, int size) {
 }
 
 static void Fr_ClientSend(int a) {
-	/* -mp2: the UI channel (include/scrap/uichan.h) */
-	uint8_t req[2] = { FACTION_MSG_REQ, (uint8_t)a }, key[3] = { UI_MSG, UI_C_KEY, (uint8_t)a };
-	if (a >= 0 && (g_Mp2 ? Watch_SendReliable(key, sizeof(key)) : Watch_SendReliable(req, sizeof(req)))) {
+	/* the UI channel (include/scrap/uichan.h) */
+	uint8_t key[3] = { UI_MSG, UI_C_KEY, (uint8_t)a };
+	if (a >= 0 && Watch_SendReliable(key, sizeof(key))) {
 		Con_Printf("factions: request %s\n", Faction_AbilityName(a));
 	}
 }
@@ -1853,13 +1761,7 @@ void Faction_ClientFrame(void) {
 	if (!frc.have || !(frc.flags & 4)) {
 		return;
 	}
-	/* the use point of the office's desk, as the instance has it (a -mp2 client has the instance's desk as a
-	 * replica, include/scrap/repent.h) */
-	double now = Fr_RealNow();
-	if (!g_Mp2 && now >= frc.deskLook) {
-		frc.deskLook = now + 1.0;
-		Fr_MakeDesk(Fr_OfficeHere());
-	}
+	/* the office's desk is the instance's, a replica here (include/scrap/repent.h) */
 	if (!g_HeadlessPlay) {
 		Fr_ClientLines(t);
 	}
@@ -1922,7 +1824,7 @@ void Faction_EntityFlags(cEntity *e, uint8_t flags) {
 }
 
 int Faction_SirenOf(cEntity *v) {
-	if (!g_Watch) {
+	if (Net_Side() != NET_CLIENT) {
 		return -1;
 	}
 	FrShip *s = Fr_ShipOf(v, 0);

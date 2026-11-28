@@ -205,7 +205,7 @@ static byte Weap_Create(const char *mod, const nativeVal_t *a, const weapStep_t 
 	/* the handle of the script finds the entity by its name */
 	e = e ? World_FindEntity(e->name) : NULL;
 	const char *ref = e ? e->name : "";
-	/* not in the original: a countermeasure's hit is its -mp2 replica's own (MissileEntity.c) */
+	/* not in the original: a countermeasure's hit is its replica's own (MissileEntity.c) */
 	if (e && Entity_IsType(e, "Missile")) {
 		Missile(e)->weap = MISSILE_WEAP_COUNTER;
 	}

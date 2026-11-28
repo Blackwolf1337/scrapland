@@ -246,7 +246,7 @@ void cVehicleMotors_Update(cVehicleMotors *self) {
 		CGameModel_SetPos(Debris_Model(d), &cam);
 		CGameModel_SetSortZ(Debris_Model(d), -0.1f, 0.0f);
 		d->life = 0.5f;
-		/* the motors' smoke at the camera: a -mp2 client's replica of the ship makes its own (include/scrap/pres.h) */
+		/* the motors' smoke at the camera: a client's replica of the ship makes its own (include/scrap/pres.h) */
 		if (!cDebrisSys_IsIdle(sys, d)) {
 			Pres_Derive();
 			cDebrisSys_Drop(sys, d);
@@ -285,7 +285,7 @@ void cVehicleMotors_Update(cVehicleMotors *self) {
 	}
 	VM_UpdateEffects(self, &self->effects, &u);
 	if (g_SceneDuDvRTarget && g_FXMotorHaze && u.player && !self->stopped && !u.traffic && !g_SplitScreenGame) {
-		/* of a player's own ship: a -mp2 client draws it for its own entity (include/scrap/pres.h) */
+		/* of a player's own ship: a client draws it for its own entity (include/scrap/pres.h) */
 		Pres_Derive();
 		VM_Haze(self, &u);
 		Pres_Underive();
@@ -861,7 +861,7 @@ void cVehicleMotorsEffects_Stop(cVehicleMotorsEffects *self) {
 			cDebrisSys *sys = cWorld_GetDebrisSys(g_pWorld, g_FXVehicleDeathTrailFile);
 			cDebris *d = cDebrisSys_NewElement(sys);
 			d->life = 1.0f;
-			/* the death trail: a -mp2 client's replica of the ship drops its own when it goes off dead (Watch.c) */
+			/* the death trail: a client's replica of the ship drops its own when it goes off dead (Watch.c) */
 			Pres_Derive();
 			cDebrisSys_Drop(sys, d);
 			Pres_Underive();

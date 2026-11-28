@@ -23,6 +23,7 @@
 #include "scrap/weapons.h"
 #include "scrap/weaps2.h"
 #include "scrap/world.h"
+#include "game/App/NetInt.h"
 
 
 int NetPl_Kind(cEntity *e) {
@@ -63,9 +64,9 @@ static inline float NetPl_Rot(int16_t v) {
 	return (float)v / NETREP_ROT_SCALE;
 }
 
-/* the buttons a -mp2 client runs on its own entity (stage 3.5): all but the flows of the scripts, which start on the
+/* the buttons a client runs on its own entity (stage 3.5): all but the flows of the scripts, which start on the
  * server (a character's use and possession) and the countermeasures (their missiles are the server's entities) */
-#define NETPL_MP2_LOCAL (NETREP_IN_ACT | NETREP_IN_BOOST | NETREP_IN_FULL | NETREP_IN_LOCK)
+#define NETPL_LOCAL (NETREP_IN_ACT | NETREP_IN_BOOST | NETREP_IN_FULL | NETREP_IN_LOCK)
 
 #define NETPL_PARK_MODEL "models/Misc/Parking/Parking.m3d"
 #define NETPL_PARK_REACH 2000.0f		/* units beyond the ship's radius the grid is asked for boxes (a box's radius: 1000) */
@@ -73,7 +74,7 @@ static inline float NetPl_Rot(int16_t v) {
 #define NETPL_PARK_MAX 4				/* boxes touched at once */
 
 void NetPl_Apply(cEntity *e, const NetRepInput *in, byte local, byte replay) {
-	uint16_t b = !local ? in->buttons : g_Mp2 ? in->buttons & NETPL_MP2_LOCAL : 0;
+	uint16_t b = !local ? in->buttons : in->buttons & NETPL_LOCAL;
 
 	switch (NetPl_Kind(e)) {
 	case NETREP_CHAR: {
@@ -142,8 +143,15 @@ void NetPl_Slot(cEntity *e, const NetRepInput *in, byte local, byte replay, int 
 static cEntity *netPlStepping;
 static uint32_t netPlStepSlot, netPlStepDraws;
 
+/* the steps of a client's prediction and of its server draw the same numbers and touch the parking boxes in the same
+ * slots; the solo instance (include/scrap/inputtape.h) has no client and steps as single player does, which is what
+ * its tape compare proves */
+static byte NetPl_Predicted(void) {
+	return g_InputTape != INPUTTAPE_SOLO;
+}
+
 byte NetPl_StepRand(const cEntity *e, int *r) {
-	if (!g_Mp2 || !netPlStepping || e != netPlStepping) {
+	if (!netPlStepping || e != netPlStepping || !NetPl_Predicted()) {
 		return 0;
 	}
 	uint32_t h = netPlStepSlot * 2654435761u ^ ++netPlStepDraws * 40503u;
@@ -159,7 +167,7 @@ byte NetPl_Stepping(const cEntity *e) {
 }
 
 byte NetPl_StepBrakes(const cEntity *e) {
-	return g_Mp2 && e && Obj(e)->netStep && NetPl_Kind((cEntity *)e) == NETREP_SHIP;
+	return e && Obj(e)->netStep && NetPl_Predicted() && NetPl_Kind((cEntity *)e) == NETREP_SHIP;
 }
 
 byte NetPl_IsParkBox(cEntity *e) {
@@ -168,7 +176,7 @@ byte NetPl_IsParkBox(cEntity *e) {
 		!crt_stricmp(m->Model->scene->name, NETPL_PARK_MODEL);
 }
 
-/* -mp2: the parking boxes in the step of a player's ship. Single player's box touches the ships in its own slots (20
+/* the parking boxes in the step of a player's ship. Single player's box touches the ships in its own slots (20
  * a second, Parking.OnPark: a ship faster than MinParkingVel gets 0.6 of its velocity, a slower one parks); here every
  * third slot of 1/60 s of the ship's step on both sides: the server runs the box's OnTake, its client predicts what
  * the script does with the free boxes it has as replicas (their respawn time comes with them): the brake, or the start
@@ -223,17 +231,15 @@ void NetPl_StepPart(cEntity *e, const NetRepInput *in, byte local, byte replay, 
 		NetPl_Apply(e, &slot, local, replay);
 		return;
 	}
-	/* single player's frame at 60 a second: the actions of the frame, then its slot (a -mp2 client's replay runs them
-	 * too: the layers are part of its rollback state, their presentation events stay off) */
+	/* single player's frame at 60 a second: the actions of the frame, then its slot (a client's replay runs them too:
+	 * the layers are part of its rollback state, their presentation events stay off) */
 	netPlStepping = e;
 	netPlStepSlot = in->tick * PLAY_STEPS + (uint32_t)part;
 	netPlStepDraws = 0;
 	if (NetPl_StepBrakes(e) && netPlStepSlot % NETPL_PARK_SLOTS == 0) {
 		NetPl_ParkBoxes(e, replay);
 	}
-	if (!replay || g_Mp2) {
-		NetPl_Actions(e, iv);
-	}
+	NetPl_Actions(e, iv);
 	NetPl_Slot(e, in, local, replay, part, iv);
 	netPlStepping = NULL;
 }
@@ -316,9 +322,7 @@ void NetPl_InputSlot(const NetPlAccum *a, NetRepInput *out) {
 	for (int i = 0; i < 3; i++) {
 		out->move2[i] = NetRep_QMove(a->move[i]);
 	}
-	if (g_Mp2) {
-		out->buttons |= NetRep_InLate((uint16_t)(a->buttons & ~out->buttons));
-	}
+	out->buttons |= NetRep_InLate((uint16_t)(a->buttons & ~out->buttons));
 }
 
 static void NetPl_SaveFull(cEntity *e, NetPlMotion *m);
@@ -360,9 +364,7 @@ void NetPl_Save(cEntity *e, NetPlMotion *m) {
 		_Static_assert(sizeof(m->collision) == sizeof(v->collision), "cVehicleEntity.collision");
 		memcpy(m->collision, v->collision, sizeof(m->collision));
 	}
-	if (g_Mp2) {
-		NetPl_SaveFull(e, m);
-	}
+	NetPl_SaveFull(e, m);
 }
 
 void NetPl_Restore(cEntity *e, const NetPlMotion *m) {
@@ -404,7 +406,7 @@ void NetPl_Restore(cEntity *e, const NetPlMotion *m) {
 	}
 }
 
-/* ---- the rollback state of a -mp2 client (stage 3.5) ---- */
+/* ---- the rollback state of a client (stage 3.5) ---- */
 
 static void NetPl_SaveFull(cEntity *e, NetPlMotion *m) {
 	cObjEntity *o = Obj(e);
@@ -548,11 +550,11 @@ void NetPl_OwnOf(cEntity *e, uint32_t tick, uint8_t moved, NetRepOwn *o) {
 			o->layers = NETREP_OWN_LAYERS;
 			for (int k = 0; k < ACT_LAYERS && k < NETREP_OWN_LAYERS; k++) {
 				const cActLayer *l = &c->layers[k];
-				o->act[k] = l->on && l->action ? Rep_ActIndex(c->cls, l->action) : 0;
+				o->act[k] = l->on && l->action ? RepEnt_ActIndex(c->cls, l->action) : 0;
 				f[NETPL_O_ACTTIME + k] = o->act[k] ? l->time : 0.0f;
 				f[NETPL_O_ACTFRAME + k] = o->act[k] ? cActCtrl_LayerFrame(c, k) : 0.0f;
 			}
-			o->defLoop = c->defLoop ? Rep_ActIndex(c->cls, c->defLoop) : 0;
+			o->defLoop = c->defLoop ? RepEnt_ActIndex(c->cls, c->defLoop) : 0;
 		}
 		n = NETPL_O_CHAR;
 	} else if (o->kind == NETREP_SHIP) {

@@ -146,9 +146,9 @@ static void FX_BankMasterSuctionRun(cEntity *master, cEntity *victim) {
 	}
 }
 
-/* the effect sent to the players of a -mp2 instance (include/scrap/pres.h), the sinks inside it not again */
+/* the effect sent to the players of an instance (include/scrap/pres.h), the sinks inside it not again */
 void FX_BankMasterSuction(cEntity *master, cEntity *victim) {
-	if (g_Mp2 && master && victim) {
+	if (master && victim) {
 		Pres_FxEnt(PRES_FX_SUCTION, master->name, victim->name, 0.0f, 0, NULL);
 	}
 	g_PresIn++;

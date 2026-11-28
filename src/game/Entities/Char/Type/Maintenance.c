@@ -22,7 +22,7 @@ static void ChType_FXMaintenanceWork(cAbstractFile *params) {
 	VFile_Read(params, &time, 4);
 	cEntity *v = World_FindEntity(name);
 	cEntity *ship = Pres_EventEnt(shipName);
-	/* a -mp2 client plays the event on a replica: a ship it does not have is counted, not the end (pres.h) */
+	/* a client plays the event on a replica: a ship it does not have is counted, not the end (pres.h) */
 	if ((!ship || !Entity_IsType(ship, TYEN_VEHICLE)) && Pres_ClientMissing("FXMaintenanceWork", shipName)) {
 		return;
 	}

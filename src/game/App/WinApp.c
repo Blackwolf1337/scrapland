@@ -12,6 +12,7 @@
 #include "scrap/crt.h"
 #include "scrap/e3dutil.h"
 #include "scrap/filesys.h"
+#include "scrap/game.h"
 #include "scrap/inputtape.h"
 #include "scrap/instance.h"
 #include "scrap/play.h"
@@ -48,10 +49,10 @@ static CWinApp *CWinApp_ctor(CWinApp *self, void *hInst, void *hPrev, const char
 	if ((byte)CWinApp_HasArg(self, "txf_helper")) {
 		cString_Set((cString *)&g_LogName, "logtxf.html");
 	}
-	g_Instance = (byte)CWinApp_HasArg(self, "instance");
-	g_Play = !g_Instance && ((byte)CWinApp_HasArg(self, "play") || (byte)CWinApp_HasArg(self, "join") ||
+	byte instance = (byte)CWinApp_HasArg(self, "instance");
+	g_Play = !instance && ((byte)CWinApp_HasArg(self, "play") || (byte)CWinApp_HasArg(self, "join") ||
 		(byte)CWinApp_HasArg(self, "host"));
-	g_Watch = !g_Instance && ((byte)CWinApp_HasArg(self, "watch") || g_Play);
+	Net_SetSide(instance, (byte)CWinApp_HasArg(self, "watch") || g_Play);
 	g_HeadlessPlay = g_Play && (byte)CWinApp_HasArg(self, "headless");
 	return self;
 }
@@ -180,7 +181,7 @@ static double CWinApp_GetTime(CApp *base) {
 		Timer_GetFreq64(&g_TimeQPStart);
 		g_TimeMsStart = Plat_Ticks();
 	}
-	if (g_Instance) {
+	if (Net_Side() == NET_INSTANCE) {
 		return Instance_Time();
 	}
 	if (g_TimeUseQP) {
@@ -227,7 +228,7 @@ static void CWinApp_InitStep(CWinApp *self) {
 static byte CWinApp_Init(CApp *elem) {
 	CWinApp *self = (CWinApp *)elem;
 	App_SetExceptionFilter(1);
-	if (g_Instance || g_HeadlessPlay) {
+	if (Net_Side() == NET_INSTANCE || g_HeadlessPlay) {
 		if (!Plat_InitHeadless()) {
 			CheckFailed("Plat_InitHeadless()", __FILE__, __TIMESTAMP__, __LINE__);
 		}
@@ -274,7 +275,7 @@ void ConsoleWin_Add(const char *text, uint32_t color) {
 /* the folder of the configuration (Plat_ConfigDir), "" with the dedicated window, in the headless instance and player;
  * differs from the original on purpose (no store features): no subfolder of the GOG id */
 void App_GetConfigDir(char *buf, int size) {
-	if (App_IsDedicatedWin(g_pApp) || g_Instance || g_HeadlessPlay) {
+	if (App_IsDedicatedWin(g_pApp) || Net_Side() == NET_INSTANCE || g_HeadlessPlay) {
 		*buf = 0;
 		return;
 	}
@@ -368,7 +369,7 @@ int __stdcall App_WinMain(void *hInst, void *hPrev, char *cmdLine, int nCmdShow)
 		}
 		if (waiting) {
 			/* the connections of a player kept alive through a level load (include/scrap/travel.h) */
-			if (g_Watch) {
+			if (Net_Side() == NET_CLIENT) {
 				Join_Idle();
 			}
 			/* one pass of what the original waited for: the video, the rest of the init or of the level load */
@@ -390,19 +391,19 @@ int __stdcall App_WinMain(void *hInst, void *hPrev, char *cmdLine, int nCmdShow)
 		}
 		/* differs from the original on purpose (no sleeps): no frame while the frame limiter holds it back, the
 		 * original slept in CEngineApp_Render */
-		if (g_Instance) {
+		if (Net_Side() == NET_INSTANCE) {
 			Instance_Pass();
 		} else if (g_HeadlessPlay ? Play_HeadlessDue() : !g_Engine || Engine_FrameDue(g_Engine)) {
 			WorldMenu_Frame();
-			if (g_Watch) {
+			if (Net_Side() == NET_CLIENT) {
 				Join_PreFrame();
 			}
 			/* a join can end in its pass (Join_Stop) */
-			if (g_Watch) {
+			if (Net_Side() == NET_CLIENT) {
 				Watch_PreFrame();
 			}
 			App_Frame(g_pApp);
-			if (g_Watch) {
+			if (Net_Side() == NET_CLIENT) {
 				Watch_PostFrame();
 			}
 			FeelLog_Frame();
