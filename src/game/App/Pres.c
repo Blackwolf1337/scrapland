@@ -62,13 +62,14 @@
 int g_PresIn;
 int g_PresDerived;
 int g_PresJournal;
+const char *g_PresJournalEnt;
 const char *g_SndSite;
 byte g_PresHud;
 
 static const char *const pres_opNames[PRES_O_COUNT] = { "?", "soundat", "sound3d", "sound2d", "voiceopen", "voiceplay",
 	"voicestop", "music", "shipexpl", "fxent", "msgtext", "labeltext", "speech", "speechcancel", "chat", "head", "fade",
 	"cinema", "actionset", "hudadd", "hudclear", "hudshow", "hudset", "talk", "itemsnd", "scene", "sceneend", "campath",
-	"fxcall", "gvar", "charres", "time", "camvar", "savevar", "faction", "arena" };
+	"fxcall", "gvar", "charres", "time", "camvar", "savevar", "faction", "arena", "mark" };
 
 /* a voice of an instance's model: nothing plays, the file's length and the time it started give what the scripts
  * read (VoiceRemain), the text what the talk voice's checks read */
@@ -100,6 +101,7 @@ typedef struct PresRecent {
 	byte op;						/* the record (0 none) and the effect of a PRES_O_FXENT one */
 	byte fx;
 	vec3_t pos;						/* where: a record's place, the own entity's for the client's own */
+	char ent[48];					/* the replica of a journal effect's sound (kind 3), "" */
 } PresRecent;
 
 static struct {
@@ -863,6 +865,113 @@ void Pres_SaveVar(int i, const char *name, const char *value) {
 	}
 }
 
+/* ---- the marks of one player ---- */
+
+#define PRES_MARKS 32
+static const char *const pres_markVars[] = { "RadarShow", "ArrowCanMission", "ArrowModMission", NULL };
+/* the client's marks of the server (Pres_ClientMarks) */
+static struct {
+	char ent[64], var[24], s[96];
+	int i;
+	byte kind;
+} pres_marks[PRES_MARKS];
+static int pres_nmarks;				/* the kept ones */
+
+byte Pres_MarkName(const char *name) {
+	int k;
+	for (k = 0; pres_markVars[k] && strcmp(pres_markVars[k], name); k++) {
+	}
+	return pres_markVars[k] != NULL;
+}
+
+byte Pres_Mark(cEntity *e, const char *name, int type, const void *value) {
+	int i = Players_Current();
+	if (!Pres_MarkName(name) || (type != 'i' && type != 's') || !Pres_Out() || i < 0 || i >= PLAYERS_MAX || !Rep_SpFlows() ||
+		Coop_On() || !e->name || Players_OfOwned(e) >= 0 || Players_Of(e) >= 0) {
+		return 0;
+	}
+	if (Pres_Online(i) && Pres_BeginTo((uint64_t)1 << i, PRES_O_MARK)) {
+		Pres_PutStr(e->name);
+		Pres_PutStr(name);
+		NetRep_PutU8(&pres.w, type == 's' ? 1 : 2);
+		if (type == 's') {
+			const char *s = *(char *const *)value;
+			Pres_PutStr(s ? s : "");
+		} else {
+			Pres_PutInt(*(const int *)value);
+		}
+		Pres_Send();
+	}
+	return 1;
+}
+
+static void Pres_MarkApply(cEntity *e, int k) {
+	if (pres_marks[k].kind == 1) {
+		char *s = pres_marks[k].s;
+		Entity_VarS(e, pres_marks[k].var, &s, 1);
+	} else {
+		int v = pres_marks[k].i;
+		Entity_VarI(e, pres_marks[k].var, &v, 1);
+	}
+}
+
+/* a mark of the server: applied, kept for the replica's next making (a free entry, else the first given up) */
+static void Pres_ClientMark(const char *ent, const char *var, int kind, int i, const char *s) {
+	int k, free = -1;
+	for (k = 0; k < PRES_MARKS; k++) {
+		if (pres_marks[k].kind && !strcmp(pres_marks[k].ent, ent) && !strcmp(pres_marks[k].var, var)) {
+			break;
+		}
+		if (free < 0 && !pres_marks[k].kind) {
+			free = k;
+		}
+	}
+	k = k < PRES_MARKS ? k : free >= 0 ? free : 0;
+	Str_Copy(pres_marks[k].ent, ent, sizeof(pres_marks[k].ent));
+	Str_Copy(pres_marks[k].var, var, sizeof(pres_marks[k].var));
+	Str_Copy(pres_marks[k].s, s ? s : "", sizeof(pres_marks[k].s));
+	pres_marks[k].i = i;
+	pres_marks[k].kind = (byte)kind;
+	cEntity *e = ReplicaEnt_Find(ent);
+	if (e) {
+		Pres_MarkApply(e, k);
+	}
+	/* a mark taken off needs no keeping */
+	if (kind == 1 ? !*pres_marks[k].s : !i) {
+		pres_marks[k].kind = 0;
+	}
+	pres_nmarks = 0;
+	for (int n = 0; n < PRES_MARKS; n++) {
+		pres_nmarks += pres_marks[n].kind != 0;
+	}
+}
+
+void Pres_ClientMarksReset(void) {
+	memset(pres_marks, 0, sizeof(pres_marks));
+	pres_nmarks = 0;
+}
+
+byte Pres_ClientMarkInt(cEntity *e, const char *var, int *v) {
+	if (!pres_nmarks || !e || !e->name) {
+		return 0;
+	}
+	for (int k = 0; k < PRES_MARKS; k++) {
+		if (pres_marks[k].kind == 2 && !strcmp(pres_marks[k].ent, e->name) && !strcmp(pres_marks[k].var, var)) {
+			*v = pres_marks[k].i;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+void Pres_ClientMarks(cEntity *e) {
+	for (int k = 0; e && e->name && k < PRES_MARKS; k++) {
+		if (pres_marks[k].kind && !strcmp(pres_marks[k].ent, e->name)) {
+			Pres_MarkApply(e, k);
+		}
+	}
+}
+
 void Pres_Bytes(int op, uint64_t mask, const uint8_t *data, int size) {
 	if (!g_PresHud || size <= 0 || size > PRES_REC - 8 || !Pres_BeginMask(mask, op)) {
 		return;
@@ -1200,10 +1309,15 @@ void Pres_ClientSound(const char *name) {
 	for (int k = 0; k < PRES_RECENT; k++) {
 		const PresRecent *r = &pres.recent[k];
 		float dx = r->pos.x - at.x, dy = r->pos.y - at.y, dz = r->pos.z - at.z;
+		/* two journal effects are a double of one replica only (two characters that die at once each play it) */
+		if (msg == 3 && r->msg == 3 && strcmp(r->ent, g_PresJournalEnt ? g_PresJournalEnt : "")) {
+			continue;
+		}
 		if (r->hash == h && (r->msg != msg || msg == 3) && r->ns && now - r->ns < (uint64_t)PRES_DOUBLE_MS * 1000000u &&
 			(!hasPos || !r->hasPos || dx * dx + dy * dy + dz * dz <= PRES_DOUBLE_NEAR * PRES_DOUBLE_NEAR)) {
 			NetAudit_Name(NA_SOUND, "pres.double:", name);
-			Con_Printf("pres: double %s: kinds %d and %d (ops %d/%d, effects %d/%d), %s apart %.0f, %.0f ms\n", name, r->msg, msg,
+			Con_Printf("pres: double %s%s%s: kinds %d and %d (ops %d/%d, effects %d/%d), %s apart %.0f, %.0f ms\n", name,
+				msg == 3 ? " of " : "", msg == 3 ? r->ent : "", r->msg, msg,
 				r->op, g_PresIn ? pres.recOp : 0, r->fx, g_PresIn ? pres.fxKind : 0,
 				hasPos && r->hasPos ? "places" : "no place", hasPos && r->hasPos ? sqrt((double)(dx * dx + dy * dy + dz * dz)) : 0.0,
 				(double)(now - r->ns) / 1e6);
@@ -1219,6 +1333,7 @@ void Pres_ClientSound(const char *name) {
 	r->op = (byte)(g_PresIn ? pres.recOp : 0);
 	r->fx = (byte)(g_PresIn ? pres.fxKind : 0);
 	r->pos = at;
+	Str_Copy(r->ent, msg == 3 && g_PresJournalEnt ? g_PresJournalEnt : "", sizeof(r->ent));
 }
 
 cEntity *Pres_EventEnt(const char *name) {
@@ -1624,6 +1739,23 @@ static void Pres_Play(int op, NetRepReader *r) {
 			SaveVar_Set(name, s2);
 		}
 		break;
+	case PRES_O_MARK: {
+		char var[24];
+		NetRep_GetStr(r, name, sizeof(name));
+		NetRep_GetStr(r, var, sizeof(var));
+		uint32_t kind = NetRep_GetU8(r);
+		int v = 0;
+		s2[0] = 0;
+		if (kind == 1) {
+			NetRep_GetStr(r, s2, sizeof(s2));
+		} else {
+			v = NetRep_GetSVar(r);
+		}
+		if (!r->bad && (kind == 1 || kind == 2)) {
+			Pres_ClientMark(name, var, (int)kind, v, s2);
+		}
+		break;
+	}
 	case PRES_O_CHARRES:
 		NetRep_GetStr(r, name, sizeof(name));
 		/* the class with its sounds as single player loads a class it lacks (Chars.LoadRes: nothing when the

@@ -175,6 +175,10 @@ def compare(srv, cli, radius, rates=None):
             a, b = s['x'][i], c['x'][i]
             if n == 'move' or n == 'cloud':
                 a, b = a >> 30, b >> 30      # the switch; the time runs on
+            if s.get('marked') and n == 'radar':
+                continue    # a player's own mark (Pres_Mark): its client shows it, the others the snapshot's
+            if s.get('marked') and n == 'arrow':
+                a, b = a & ~4, b & ~4
             if n in X_TIMES and n in ('act2t', 'act3t') and s['kind'] == 1:
                 continue    # a ship's part actions: their times follow the smoothed ship on each side
             if n in X_TIMES:

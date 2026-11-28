@@ -377,6 +377,11 @@ static byte CSoundXBox_UpdateSound(CSoundSys *base, const char *name, const cSou
 static int CSoundXBox_StopSound(CSoundSys *base, int handle) {
 	CSoundXBox *self = (CSoundXBox *)base;
 	(void)self;
+	/* not in the original: a client's replay of its own entity stops no sound again, as its plays are muted (a stop
+	 * reached in a replay counted as pred.twice:snd.stop) */
+	if (g_PlayReplaying && Play_Mute("stop", g_SndSite)) {
+		return 1;
+	}
 	NetAudit_Site(NA_SOUND, "snd.stop");
 	return Snd_Stop(handle);
 }

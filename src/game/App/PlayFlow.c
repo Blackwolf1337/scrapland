@@ -20,6 +20,8 @@
 #include "scrap/netaudit.h"
 #include "scrap/netscene.h"
 #include "scrap/play.h"
+#include "scrap/replicate.h"
+#include "scrap/repent.h"
 #include "scrap/scorer.h"
 #include "scrap/scriptmodes.h"
 #include "scrap/scriptnative.h"
@@ -72,6 +74,28 @@ static byte PF_Option(cEntity *v, char *id, int size) {
 	return 1;
 }
 
+/* the possession's checks of CharConversor.Possession the client can make on the replica of v: one of ConversionChars,
+ * life over 1, not invulnerable, no player's body (its state's NETREP_FL_PLAYER); a refused one would flash for
+ * nothing (the server's refusal shows its message alone, as single player's) */
+static byte PF_Possessable(cEntity *v) {
+	int kind;
+	const char *look;
+	uint32_t tick;
+	const NetRepState *st = Watch_SlotState(ReplicaEnt_SlotOf(v), &kind, &look, &tick);
+	int inv = 0;
+	if (!v || !Entity_IsType(v, TYEN_WALKCHAR) || !WLife(v)->actCtrl || !WLife(v)->actCtrl->cls || WLife(v)->life <= 1.0f ||
+		(st && (st->flags & NETREP_FL_PLAYER)) || (Entity_VarI(v, "Invulnerable", &inv, 0) && inv)) {
+		return 0;
+	}
+	nativeVal_t chars = { 0 }, act;
+	Native_SetStr(&act, WLife(v)->actCtrl->cls->name);
+	int in = Mode_ModGet("CharConversor", "ConversionChars", &chars) ? Native_Contains(&chars, &act) : -1;
+	Native_Free(&chars);
+	Native_Free(&act);
+	Native_ErrClear();
+	return in != 0;
+}
+
 static void PF_Start(int kind, const char *ent, double now) {
 	pf.kind = kind;
 	pf.at = now;
@@ -85,7 +109,8 @@ void PlayFlow_Press(cEntity *own, uint16_t pressed, double now) {
 	if (pf.kind || !own || !Entity_IsType(own, TYEN_WALKCHAR)) {
 		return;
 	}
-	if ((pressed & NETREP_IN_ACT2) && !WChar(own)->control.act && cWalkCharEntity_CanPossess(own, 0)) {
+	if ((pressed & NETREP_IN_ACT2) && !WChar(own)->control.act && cWalkCharEntity_CanPossess(own, 0) &&
+		PF_Possessable(WChar_Victim(own))) {
 		/* CharConversor.Possession: the flash on the screen, the HUD of a movie, no controls (the slow motion and the
 		 * camera's flight are the server's, they come with its records) */
 		cScorer *sc = Scorer_Get(0);

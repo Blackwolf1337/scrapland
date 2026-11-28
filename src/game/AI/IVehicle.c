@@ -3017,6 +3017,10 @@ static void cAIVehicle_ThinkRace(cAIVehicle *self) {
 				if (e == self->vehicle || !AIMove_CanTarget(self, e) || !cAIVehicle_CanHook(self, e)) {
 					continue;
 				}
+				/* not in the original: on the instance the racers of another player's race are not this race's */
+				if (Net_Side() == NET_INSTANCE && Players_ActivityOf(e) != Players_ActivityOf(self->vehicle)) {
+					continue;
+				}
 				if (AIV_Target(self) != e) {
 					if (AIV_Target(self)) {
 						Nto1Node_UnlinkChecked(&self->base.target);

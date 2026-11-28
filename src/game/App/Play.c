@@ -213,6 +213,7 @@ cEntity *Play_Wreck(const char *name) {
 
 static void Play_WreckDrop(void) {
 	if (play.wreck && World_FindEntity(play.wreck->name) == play.wreck) {
+		NetScene_ClientUnlink(play.wreck);
 		cEntity_Del(play.wreck);
 	}
 	play.wreck = NULL;
@@ -349,6 +350,7 @@ void Play_SceneEnd(void) {
 void Play_OwnRemove(void) {
 	if (play.e) {
 		if (World_FindEntity(play.e->name) == play.e) {
+			NetScene_ClientUnlink(play.e);
 			cEntity_Del(play.e);
 		}
 		play.e = NULL;

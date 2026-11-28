@@ -51,6 +51,7 @@
 
 /* the sources of the alarm's level (Alarm_SetGrow of LogicControl_Update) kept per player */
 enum { PLAYERS_LV_POLICE, PLAYERS_LV_AI, PLAYERS_LV_CHARS, PLAYERS_LEVELS };
+#define PLAYERS_BINDS 4				/* keys bound per player (the race's countermeasure) */
 
 struct cEntity;
 
@@ -76,6 +77,10 @@ typedef struct cPlayer {
 	char machineName[64];
 	FactionPlayer fac;				/* its faction state in the freeroam mode (include/scrap/faction.h), kept from its
 									   admission until it leaves */
+	struct {
+		char set[16], action[16];
+		char func[64];
+	} bind[PLAYERS_BINDS];			/* the keys the scripts bound in its context (SInput.Bind, Players_Bind), func "" free */
 } cPlayer;
 
 /* the entity of player i (the instance's players, else the owner slots 0..3), NULL */
@@ -137,6 +142,8 @@ int Players_OfMachine(const struct cEntity *e);
  * Players_OwnedDel deletes player i's (it leaves the level) */
 void Players_OwnNew(struct cEntity *e);
 int Players_OfOwned(const struct cEntity *e);
+/* the player whose activity e belongs to: its owner (Players_OwnNew), else the player of the entity, -1 */
+int Players_ActivityOf(struct cEntity *e);
 void Players_OwnedDel(int i);
 /* name, or name + "_P<i>" in the context of player i where Players_OwnNew owns: the entity names of an activity two
  * players run at once (the race's "CheckPoint") */
@@ -195,6 +202,11 @@ int Players_OfAlarm(const cAlarm *a);
  * instance) */
 void Players_NoteCam(const char *name);
 void Players_NoteActionSet(int set);
+/* SInput.Bind of the scripts in a player's context of the instance: the function its key (set, action) calls, "" none,
+ * kept per player (the instance's own bindings are one for all); 0 outside a player's context */
+byte Players_Bind(const char *set, const char *action, const char *func);
+/* the function player i's key (set, action) calls, NULL for none */
+const char *Players_Bound(int i, const char *set, const char *action);
 /* the money and the alarm of player i whether it is current or not */
 int Players_Money(int i);
 void Players_SetMoney(int i, int money);

@@ -31,6 +31,7 @@
 #include "scrap/platform.h"
 #include "scrap/play.h"
 #include "scrap/players.h"
+#include "scrap/pyfunction.h"
 #include "scrap/replicate.h"
 #include "scrap/pres.h"
 #include "scrap/repent.h"
@@ -99,6 +100,7 @@ typedef struct RepPlayer {
 	int rebuild;					/* the price of its own ship that died: the next call costs it (-rebuild) */
 	byte dead;						/* died, no new character yet (the player message says so) */
 	byte wreckGoes;					/* coop: the ship of the scripts it died in goes with its death (Rep_DropOwn) */
+	byte dealDead;					/* its ship died in a super deal's session: the deal gives it back (Rep_PreFrame) */
 	cEntity *corpse;				/* its dead character (compared, read while World_FindEntity(corpseName) is it) */
 	char corpseName[REP_NAME];
 	int spawnAt;					/* the spawn point of its character, -1 */
@@ -1126,6 +1128,28 @@ static void Rep_InputOptions(cEntity *e, const NetRepInput *in, uint16_t before)
 	NetAudit_Talk("opt", "%s %d %d", l->name ? l->name : "", next, -prev);
 }
 
+/* the keys the scripts bound in player i's context (Players_Bind): a ship's fire and countermeasure of the Racer set on
+ * their press call the function in its context with the id 0, as single player's bound keys do (cInputAction_Fire) */
+static void Rep_BoundKeys(int i, cEntity *e, uint16_t buttons, uint16_t before) {
+	static const struct { uint16_t b; const char *action; } keys[] = { { NETREP_IN_ACT, "Fire" }, { NETREP_IN_ACT2, "CM" } };
+	if (NetPl_Kind(e) != NETREP_SHIP) {
+		return;
+	}
+	for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+		const char *f = (buttons & keys[k].b) && !(before & keys[k].b) ? Players_Bound(i, "Racer", keys[k].action) : NULL;
+		if (f) {
+			Con_Printf("instance: player %d key %s calls %s\n", i, keys[k].action, f);
+			cPy_Function fn;
+			cPy_Function_ctor(&fn);
+			if (cPy_Function_SetFunc(&fn, f)) {
+				cPy_Function_AddParamI(&fn, 0);
+				cPy_Function_Execute(&fn, 0);
+			}
+			cPy_Function_dtor(&fn);
+		}
+	}
+}
+
 void Rep_PreFrame(uint64_t tick) {
 	NetRepInput in;
 
@@ -1148,6 +1172,20 @@ void Rep_PreFrame(uint64_t tick) {
 			if (o == pl->own && WLife(o)->life <= 0) {
 				e = o;
 			}
+		}
+		if (e && e == pl->own && WLife(e)->life <= 0 && !pl->lost && Instance_Deal() && NetPl_Kind(e) == NETREP_SHIP) {
+			/* a super deal's session: the death is the deal's (its mission's Chars.OnMainCharDeath, Versus.OnPlayerDeath)
+			 * that gives the ship back where it died (RespawnPlayer) or ends the deal, as in single player; the
+			 * player keeps the ship and waits */
+			if (!pl->dealDead) {
+				pl->dealDead = 1;
+				Con_Printf("instance: player %d died in %s in the super deal, the deal gives it back\n", i, e->name);
+			}
+			continue;
+		}
+		if (pl->dealDead && e && e == pl->own) {
+			pl->dealDead = 0;
+			Con_Printf("instance: player %d has %s again\n", i, e->name);
 		}
 		if (e && e == pl->own && WLife(e)->life <= 0 && !pl->lost) {
 			/* dead: the game's death runs on (the effects, the wreck) without the player */
@@ -1210,6 +1248,7 @@ void Rep_PreFrame(uint64_t tick) {
 		Coop_TestInput(i, &in, (double)tick / NETREP_TICK_HZ - pl->shownNow / 1000.0);
 		Faction_Input(i, e, &in);
 		Places_Input(i, e, &in);
+		Rep_BoundKeys(i, e, in.buttons, pl->buttons);
 		Rep_InputOptions(e, &in, pl->buttons);
 		/* a character's use as in single player: the ship its arrow is on boards it, a door runs the game's use; the
 		 * switch (the mission info key on foot, in a ship) is the sandbox's: into the nearest parked or a called

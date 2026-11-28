@@ -654,8 +654,18 @@ CRenderNode *CGameModel_RenderNodeRef(CGameModel *self, uint32_t i) {
 	if (!(r->flags & 2)) {
 		CheckFailed("RNode->Flags & RNODE_UNIQUE", __FILE__, __TIMESTAMP__, __LINE__);
 	}
-	(*(int *)r)++;
+	r->refs++;
 	return r;
+}
+
+byte CGameModel_NodesHeld(const CGameModel *self) {
+	const CTable *t = self && self->Model ? self->Model->renderNodes : NULL;
+	for (int i = 0; t && t->p && i < t->n; i++) {
+		if (((const CRenderNode *)t->p)[i].refs) {
+			return 1;
+		}
+	}
+	return 0;
 }
 
 vec3_t *CGameModel_NodePos(CGameModel *self, vec3_t *out, uint32_t i, byte animated) {

@@ -59,6 +59,10 @@ typedef struct ReRec {
 	byte dirty;						/* journal entries changed since the last flush */
 	byte lookAge;					/* snapshots since its look was made */
 	byte kind;						/* RepEnt_Kind of its entity (a class does not change) */
+	byte marked;					/* a player's own radar or mission arrow mark is on it (Pres_Mark): the snapshot
+									 * carries radarPub and missionPub, the marks of every client */
+	byte missionPub;
+	int radarPub;
 } ReRec;
 
 typedef struct ReEvent {
@@ -397,6 +401,9 @@ static int RepEnt_SlotFor(cEntity *e) {
 		re.rec[s].dirty = 0;
 		re.rec[s].lookAge = (byte)(s % RE_LOOK_EVERY);
 		re.rec[s].kind = 0;
+		re.rec[s].marked = 0;
+		re.rec[s].radarPub = 0;
+		re.rec[s].missionPub = 0;
 		e->netSlot = (uint16_t)(s + 1);
 		return s;
 	}
@@ -525,6 +532,15 @@ static void RepEnt_Tap(cEntity *e, const char *name, int type, const void *value
 	if (tag == NC_STATE ? RepEnt_Carried(name) : RepEnt_StateEvent(name)) {
 		return;
 	}
+	/* a mark of one player of a free world goes to its client alone (include/scrap/pres.h); one of the world's
+	 * context is every client's again */
+	if (Pres_Mark(e, name, type, value)) {
+		RepEnt_Marked(e, 1);
+		return;
+	}
+	if (Pres_MarkName(name)) {
+		RepEnt_Marked(e, 0);
+	}
 	/* the default loop a script forces is state the actions do not carry (a replica's next loop, the DefLoop it reads
 	 * back): kept in the journal like a set */
 	if (!strcmp(name, "ForceDefLoop")) {
@@ -560,6 +576,26 @@ static void RepEnt_Tap(cEntity *e, const char *name, int type, const void *value
 	}
 	if (NetRepJ_Set(re.j, s, &v) > 0) {
 		RepEnt_MarkDirty(s);
+	}
+}
+
+/* the class block of slot s as every client gets it: with a player's mark on the entity its public marks (the last
+ * ones before the mark), else those are taken from it */
+static void RepEnt_Public(int s, NetRepState *st) {
+	ReRec *r = &re.rec[s];
+	if (r->marked) {
+		st->x[REPX_RADAR] = r->radarPub;
+		st->x[REPX_ARROW] = (st->x[REPX_ARROW] & ~4) | (r->missionPub ? 4 : 0);
+	} else {
+		r->radarPub = st->x[REPX_RADAR];
+		r->missionPub = (byte)((st->x[REPX_ARROW] >> 2) & 1);
+	}
+}
+
+void RepEnt_Marked(cEntity *e, byte on) {
+	int s = re.j && e ? RepEnt_SlotFor(e) : -1;
+	if (s >= 0) {
+		re.rec[s].marked = on;
 	}
 }
 
@@ -612,7 +648,8 @@ static void RepEnt_Resync(void) {
 		for (int i = NetRepJ_First(re.j, s); i >= 0;) {
 			const NetRepJVal *v = NetRepJ_Get(re.j, i);
 			int next = NetRepJ_Next(re.j, i);
-			if (v->mark && RepEnt_ReadBack(e, v, &r) && !NetRepJ_Equal(v, &r) && NetRepJ_Set(re.j, s, &r) > 0) {
+			if (v->mark && !Pres_MarkName(v->name) && RepEnt_ReadBack(e, v, &r) && !NetRepJ_Equal(v, &r) &&
+				NetRepJ_Set(re.j, s, &r) > 0) {
 				RepEnt_MarkDirty(s);
 			}
 			i = next;
@@ -680,6 +717,7 @@ void RepEnt_Gather(NetRepServer *srv, uint32_t tick) {
 		}
 		re.rec[s].look = id;
 		RepEnt_State(e, kind, &st);
+		RepEnt_Public(s, &st);
 		st.x[REPX_GEN] = (int32_t)re.rec[s].gen;
 		/* the level scope: the things of the level, and on an indoor map its ships too (the few traffic ships
 		 * behind the windows, seen from farther than the interest radius) */
@@ -1019,6 +1057,10 @@ void RepEnt_MirrorEnt(tcBuf *b, int n, int slot, uint32_t gen, cEntity *e, const
 	NetRepState st;
 	int kind = RepEnt_Kind(e);
 	RepEnt_State(e, kind, &st);
+	byte marked = g_Instance && slot >= 0 && slot < NETREP_MAX_ENTS && re.rec[slot].e == e && re.rec[slot].marked;
+	if (marked) {
+		RepEnt_Public(slot, &st);
+	}
 	st.x[REPX_GEN] = (int32_t)gen;
 	TC_Add(b, n ? ",{" : "{", -1);
 	TC_Addf(b, "\"slot\":%d,\"gen\":%u,\"kind\":%d,\"cls\":", slot, gen, kind);
@@ -1028,6 +1070,8 @@ void RepEnt_MirrorEnt(tcBuf *b, int n, int slot, uint32_t gen, cEntity *e, const
 	TC_Addf(b, ",\"replica\":%d", Entity_IsType(e, TYEN_OBJECT) ? Obj(e)->replica : 0);
 	/* the tag of the clients a private thing goes to (Players_OfOwned), 0 every client */
 	TC_Addf(b, ",\"only\":%d", g_Instance && !Entity_IsType(e, TYEN_WITH_LIFE) ? Players_OfOwned(e) + 1 : 0);
+	/* a player's mark on it: its client shows another radar and mission arrow than the snapshot's */
+	TC_Addf(b, ",\"marked\":%d", marked);
 	TC_Addf(b, ",\"pos\":[%d,%d,%d],\"vel\":[%d,%d,%d],\"ang\":[%u,%u,%u],\"view\":[%u,%u],\"life\":%d,\"flags\":%u,"
 		"\"ctrl\":[%d,%d],\"act\":[%u,%u],\"actTime\":[%u,%u],\"weapon\":%u,\"x\":[", st.pos[0], st.pos[1], st.pos[2],
 		st.vel[0], st.vel[1], st.vel[2], st.ang[0], st.ang[1], st.ang[2], st.view[0], st.view[1], st.life, st.flags,

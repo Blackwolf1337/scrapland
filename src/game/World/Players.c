@@ -283,6 +283,7 @@ void Players_Join(int i, int money) {
 	s->input = NULL;
 	s->camName[0] = 0;
 	s->actionSet = -1;
+	memset(s->bind, 0, sizeof(s->bind));
 	s->timeSpeed = 0.0f;
 	Players_Claim(&s->machine, NULL);
 	s->machineName[0] = 0;
@@ -484,6 +485,11 @@ int Players_OfOwned(const cEntity *e) {
 		}
 	}
 	return -1;
+}
+
+int Players_ActivityOf(cEntity *e) {
+	int o = Players_OfOwned(e);
+	return o >= 0 ? o : Players_Of(e);
 }
 
 /* player i's entries go (del: their entities too) */
@@ -739,6 +745,41 @@ void Players_NoteActionSet(int set) {
 	if (Players_Net() && g_Cur != &g_Pl[PLAYERS_NONE]) {
 		g_Cur->actionSet = set;
 	}
+}
+
+byte Players_Bind(const char *set, const char *action, const char *func) {
+	if (!Players_Net() || g_Cur == &g_Pl[PLAYERS_NONE]) {
+		return 0;
+	}
+	int k, free = -1;
+	for (k = 0; k < PLAYERS_BINDS; k++) {
+		if (!strcmp(g_Cur->bind[k].set, set) && !strcmp(g_Cur->bind[k].action, action)) {
+			break;
+		}
+		if (free < 0 && !g_Cur->bind[k].func[0]) {
+			free = k;
+		}
+	}
+	k = k < PLAYERS_BINDS ? k : free;
+	if (k >= 0) {
+		Str_Copy(g_Cur->bind[k].set, set, sizeof(g_Cur->bind[k].set));
+		Str_Copy(g_Cur->bind[k].action, action, sizeof(g_Cur->bind[k].action));
+		Str_Copy(g_Cur->bind[k].func, func ? func : "", sizeof(g_Cur->bind[k].func));
+	}
+	return 1;
+}
+
+const char *Players_Bound(int i, const char *set, const char *action) {
+	if (!Players_Used(i)) {
+		return NULL;
+	}
+	for (int k = 0; k < PLAYERS_BINDS; k++) {
+		const cPlayer *s = &g_Pl[i];
+		if (s->bind[k].func[0] && !strcmp(s->bind[k].set, set) && !strcmp(s->bind[k].action, action)) {
+			return s->bind[k].func;
+		}
+	}
+	return NULL;
 }
 
 void Players_SetShip(int i, cEntity *ship) {

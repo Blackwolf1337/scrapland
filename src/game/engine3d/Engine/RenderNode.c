@@ -46,7 +46,7 @@ static NodeLook *NodeLook_ctor(NodeLook *self) {
 }
 
 CRenderNode *CRenderNode_ctor(CRenderNode *self) {
-	self->unused0 = 0;
+	self->refs = 0;
 	g_RenderNodeCount++;
 	self->flags = 0;
 	self->unused5 = 0;
@@ -83,7 +83,7 @@ void CRenderNode_dtor(CRenderNode *self) {
 		self->node->Refs--;
 		self->node = NULL;
 	}
-	CHECK(!self->unused0);
+	CHECK(!self->refs);
 }
 
 /* the node effect on the world matrix m; -1 without one, 0 for a LOD model */

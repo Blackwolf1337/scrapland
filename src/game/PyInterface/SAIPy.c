@@ -9,9 +9,11 @@
 #include "scrap/aichar.h"
 #include "scrap/astar.h"
 #include "scrap/console.h"
+#include "scrap/game.h"
 #include "scrap/global.h"
 #include "scrap/nodestraffic.h"
 #include "scrap/nodesworld2d.h"
+#include "scrap/players.h"
 #include "scrap/scriptapi.h"
 #include "scrap/vehicleentity.h"
 #include "scrap/walkcharentity.h"
@@ -716,7 +718,25 @@ API_FN(SAI, GetReposCharPos) {
 
 /* InitVehicleRace() : No argument check. */
 API_FN(SAI, InitVehicleRace) {
+	/* not in the original: a race of a player on the instance clears its own racers only, the race of another player
+	 * goes on (include/scrap/players.h) */
+	int cur = Net_Side() == NET_INSTANCE ? Players_Current() : -1;
+	cEntity *keep[CAIENTITYGROUP_MAX];
+	int nk = 0;
+	for (int i = 0; cur >= 0 && i < AIGroup_Num(g_VehicleGroup) && nk < CAIENTITYGROUP_MAX; i++) {
+		cEntity *e = AIGroup_Get(g_VehicleGroup, i);
+		int o = Players_ActivityOf(e);
+		if (o >= 0 && o != cur) {
+			keep[nk++] = e;
+		}
+	}
 	AIGroup_Clear(g_VehicleGroup);
+	for (int i = 0; i < nk; i++) {
+		AIGroup_Add(g_VehicleGroup, keep[i]);
+	}
+	if (cur >= 0) {
+		Con_Printf("instance: race of player %d, %d racers of other races kept\n", cur, nk);
+	}
 	return 1;
 }
 

@@ -94,6 +94,8 @@ enum {
 	PRES_O_SAVEVAR,					/* name, value: a save variable of the player its client reads (Pres_SaveVar) */
 	PRES_O_FACTION,					/* size u16 and the bytes of a status of the freeroam factions (Pres_Bytes) */
 	PRES_O_ARENA,					/* size u16 and the bytes of a state or event of the PvP modes (Pres_Bytes) */
+	PRES_O_MARK,					/* entity, variable, kind u8 (1 text, 2 number), value: a radar or arrow mark of one
+									 * player (Pres_Mark) */
 	PRES_O_COUNT
 };
 
@@ -128,6 +130,8 @@ extern int g_PresIn;
 extern int g_PresDerived;
 /* >0: a replica's embedded effect of its journal (REPENT_J_FX) plays: the double sound audit tells it apart */
 extern int g_PresJournal;
+/* the replica whose journal effect plays then (the double audit) */
+extern const char *g_PresJournalEnt;
 /* an instance: the scorer 0 of a player's context is that player's HUD model */
 extern byte g_PresHud;
 
@@ -230,6 +234,19 @@ void Pres_CharRes(const char *name);
 /* player i's own save variable name changed on the instance (SaveVars.c): one the client reads itself (the lives of
  * its HUD) goes to its client; also at its join */
 void Pres_SaveVar(int i, const char *name, const char *value);
+/* a radar or mission arrow mark (RadarShow, ArrowCanMission, ArrowModMission) the scripts set on an entity every
+ * player sees, in player i's context of a free world (the revenge's phone cab, a mission target): a record to its client
+ * instead of the entity's journal (each player its own marks; coop's party and the world's context share them).
+ * 1 when it went that way (type 'i' or 's' and value as RepEnt's taps) */
+byte Pres_Mark(struct cEntity *e, const char *name, int type, const void *value);
+/* name is one of those marks (the journal's read back leaves them: a player's mark is not every client's) */
+byte Pres_MarkName(const char *name);
+/* the client: the marks of the server for a replica made again (it left the interest and came back) */
+void Pres_ClientMarks(struct cEntity *e);
+/* the client: the number mark var of the server for replica e into *v (over the snapshot's); 0 for none */
+byte Pres_ClientMarkInt(struct cEntity *e, const char *var, int *v);
+/* the client: the marks of the instance it leaves forgotten */
+void Pres_ClientMarksReset(void);
 /* the bytes of a message of the old channels as a record op to the players of mask, in order with their other records:
  * PRES_O_FACTION a status of the freeroam factions (include/scrap/faction.h: a FACTION_MSG_STATUS message, its state, a
  * notice or a headline; the client hands it to Faction_ClientMessage), PRES_O_ARENA a state or an event of the PvP

@@ -510,7 +510,10 @@ byte Mode_Bind(const nativeVal_t *id, const char *set, const char *action, const
 	if (!Native_ArgInt(id, &i)) {
 		return 0;
 	}
-	Input_Bind(i, set, action, func);
+	/* not in the original: a player's key on the instance (include/scrap/players.h) */
+	if (!Players_Bind(set, action, func)) {
+		Input_Bind(i, set, action, func);
+	}
 	return 1;
 }
 

@@ -211,7 +211,8 @@ typedef struct NodeLook {
 
 /* the render instance of a node (Engine/NodoR.cpp) */
 typedef struct CRenderNode {
-	int unused0;			/* kept 0, checked at the destruction */
+	int refs;			/* references of cameras and particle systems (CGameModel_RenderNodeRef), 0 at the
+				 * destruction */
 	byte flags;			/* 2: a render node of a model */
 	byte unused5;			/* cleared by the constructor */
 	byte pad_6[2];

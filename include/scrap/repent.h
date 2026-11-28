@@ -135,6 +135,8 @@ void RepEnt_Gather(NetRepServer *srv, uint32_t tick);
 int RepEnt_Slot(const struct cEntity *e);
 /* a journal entry of e that is no entity variable (REPENT_J_FX) set to text */
 void RepEnt_Note(struct cEntity *e, const char *name, const char *text);
+/* the instance: a player's own radar or mission arrow mark is on e (on) or the world's marks are every client's again */
+void RepEnt_Marked(struct cEntity *e, byte on);
 /* the destructor of an entity with a slot */
 void RepEnt_Gone(struct cEntity *e);
 /* before the snapshot messages: the changed journal entries and the events to the clients that have the entities */

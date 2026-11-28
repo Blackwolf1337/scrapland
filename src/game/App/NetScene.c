@@ -511,6 +511,10 @@ void NetScene_ClientPath(const char *name, const netScenePath_t *path) {
 /* a camera's target of the server's name: its replica or the own entity here; 0 when it is not here (yet) */
 static byte NetScene_CamTarget(cEntity *cam, const char *name, const char *s) {
 	cEntity *e = !strcmp(s, "@own") ? Play_Entity() : *s ? ReplicaEnt_Find(s) : NULL;
+	/* not a replica the replication deleted in this frame: the camera would keep a node of its model */
+	if (e && e->deadNode.target) {
+		e = NULL;
+	}
 	char *v = e ? e->name : "";
 	if (*s && !e) {
 		return 0;
@@ -542,6 +546,21 @@ static void NetScene_CamWaits(void) {
 	}
 }
 
+/* a camera target that waits for its replica: the same variable's wait is replaced, else a free one (the oldest given
+ * up when there is none) */
+static void NetScene_CamWait(const char *name, const char *s) {
+	int k = 0;
+	while (k < NS_CAMWAITS - 1 && ns.camWait[k].ns && strcmp(ns.camWait[k].name, name)) {
+		k++;
+	}
+	if (ns.camWait[k].ns && strcmp(ns.camWait[k].name, name)) {
+		Pres_ClientMissing("camvar", ns.camWait[k].value);
+	}
+	Str_Copy(ns.camWait[k].name, name, sizeof(ns.camWait[k].name));
+	Str_Copy(ns.camWait[k].value, s, sizeof(ns.camWait[k].value));
+	ns.camWait[k].ns = Plat_RealNs();
+}
+
 void NetScene_ClientCamVar(const char *name, const char *s, float f) {
 	cEntity *cam = World_FindEntity(NS_OWNCAM);
 	if (!cam) {
@@ -553,17 +572,7 @@ void NetScene_ClientCamVar(const char *name, const char *s, float f) {
 			PlayFlow_Took(PLAYFLOW_ELEV, s);
 		}
 		if (!NetScene_CamTarget(cam, name, s)) {
-			int k = 0;
-			/* the same variable's wait is replaced, else a free one (the oldest given up when there is none) */
-			while (k < NS_CAMWAITS - 1 && ns.camWait[k].ns && strcmp(ns.camWait[k].name, name)) {
-				k++;
-			}
-			if (ns.camWait[k].ns && strcmp(ns.camWait[k].name, name)) {
-				Pres_ClientMissing("camvar", ns.camWait[k].value);
-			}
-			Str_Copy(ns.camWait[k].name, name, sizeof(ns.camWait[k].name));
-			Str_Copy(ns.camWait[k].value, s, sizeof(ns.camWait[k].value));
-			ns.camWait[k].ns = Plat_RealNs();
+			NetScene_CamWait(name, s);
 			return;
 		}
 	} else {
@@ -749,6 +758,25 @@ void NetScene_ClientFrame(void) {
 void NetScene_ClientGone(cEntity *e) {
 	if (ns.cOn && e && e->name && !strcmp(e->name, ns.cEnt)) {
 		NetScene_ClientEnd(ns.cCls);
+	}
+	NetScene_ClientUnlink(e);
+}
+
+void NetScene_ClientUnlink(cEntity *e) {
+	if (!e || !e->name || !Entity_IsType(e, TYEN_OBJECT) || !CGameModel_NodesHeld(Obj_GetModel(e))) {
+		return;
+	}
+	for (cEntity *c = cWorld_GetFirstEntity(g_pWorld); c; c = cEntity_Next(c)) {
+		if (!Entity_IsType(c, TYEN_CAM) || strcmp(((cCamControl *)c)->link, e->name)) {
+			continue;
+		}
+		char *none = "";
+		Entity_VarS(c, "EntityLink", &none, 1);
+		Con_Printf("scene: camera %s off %s, which leaves\n", c->name, e->name);
+		/* the own camera links again when the replica comes back in the wait */
+		if (!strcmp(c->name, NS_OWNCAM) && Obj(e)->replica) {
+			NetScene_CamWait("EntityLink", e->name);
+		}
 	}
 }
 

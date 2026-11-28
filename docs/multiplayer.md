@@ -106,6 +106,10 @@ Who may hurt whom. PvP off in the world: nobody, except police against wanted pl
 
 The factions work in every world. The faction, rank, deeds, wanted level, bounty, debt, permit and courier job of a player are its own and are saved with its progress, so leaving the world and joining again keeps them. Other players see the character class of a member (also the armour), the model and pilot of its faction ship and its siren, also players who join later. The effects of the abilities (heal, ray, revive, steal, suck, money, photo) show on the clients of the players near, as single player shows those effects. The police that the crimes of a wanted player call go after that player only, and they can kill a wanted player as they kill a wanted player in single player.
 
+A radar mark or mission arrow that the scripts set on an entity every player sees, in one player's context of a free world (sandbox or free roam), is that player's alone: the phone cab of a revenge, a mission target. Its client gets it as a record, the other clients keep what the world's context set. In coop the marks stay the party's. A key the scripts bind in a player's context on an instance (the countermeasure key of a race, `SInput.Bind`) is that player's: it calls the function only for that player's key press, in its context. The AI's race group is per player: a race that starts keeps the racers of another player's race, and a race's rivals only hook the racers of their own race. A member that dies in a super deal keeps its ship: the deal's own death rules give the ship back where it died (as in single player) or end the deal.
+
+A client does not start the white flash of a possession that the server will refuse: the target must be one of the classes of the conversor, have more than 1 life, not be invulnerable and not be a player's body. A camera of a client that is linked to the model of a replica (`EntityLink`, the model's camera node) leaves it when the replica goes (it left the client's interest), and the own camera links again when a replica of that name comes back within 2 seconds.
+
 ## Coop story
 
 Up to 8 players play the single player campaign together. There is one party per world. The story (the save variables of single player) belongs to the party and is saved with it. The first member that joins owns the story. A new world starts with the intro video and the start of a new game in Orbit.
@@ -269,7 +273,6 @@ Free roam and Sandbox.
 - Relations of factions have an effect only on who may hurt whom. Hits between hostile factions count as crimes.
 - The news panels of the levels are not filled, the headlines are a HUD line. Contracts list only the players of the same level. The Press elevator took no rider in one test world and was not looked into.
 - The desk arrow shows no text on the clients (the use works, the text is missing). The Sputnik has no use arrow text either.
-- Not covered in the free activities: a member that dies during a super deal, the counter measure key during a race (it is bound for all players at once), and the AI race group of the rival ships, which is shared when two races run at the same time.
 - The hook of a ship's laser is not replicated, so other players do not see the beam.
 - Rail traffic runs on the server around every player and is replicated like other traffic. The client makes none of its own, and the bump handling is gone.
 - Parked ships play their idle motor with a model chosen on each client, so the sound can differ between players.

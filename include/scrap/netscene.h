@@ -144,6 +144,9 @@ void NetScene_ClientFrame(void);
  * (the camera must not keep the model of a deleted entity; the end record comes after the deletion while the records
  * of a scene wait for the interpolation delay) */
 void NetScene_ClientGone(struct cEntity *e);
+/* the client deletes e: a camera linked to its model (EntityLink, a reference of a camera node the model's destruction
+ * checks) leaves it first; the own camera links again when a replica of that name comes back in NS_CAMWAIT_NS */
+void NetScene_ClientUnlink(struct cEntity *e);
 /* a scene of the server plays here */
 byte NetScene_ClientHolds(void);
 /* Escape in a scene of the server: the skip asked; 1 when it was the server's scene */

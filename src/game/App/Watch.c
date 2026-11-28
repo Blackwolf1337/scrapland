@@ -140,6 +140,7 @@ static struct {
 static void Watch_GoneDrop(int k) {
 	cEntity *e = watchGone[k].e;
 	if (e && World_FindEntity(watchGone[k].name) == e) {
+		NetScene_ClientUnlink(e);
 		cEntity_Del(e);
 	}
 	watchGone[k].e = NULL;
@@ -868,6 +869,7 @@ static void Watch_Reset(void) {
 	}
 	Watch_GoneFrame(0, 1);
 	ReplicaEnt_Reset();
+	Pres_ClientMarksReset();
 	Play_Reset();
 	Faction_ClientReset();
 	Coop_ClientReset(0);

@@ -92,10 +92,12 @@ byte CGameModel_AnimDelta(CGameModel *self, uint32_t chan, float t, vec3_t *move
 int CGameModel_FindRenderNode(CGameModel *self, const char *name);
 int CGameModel_FindRenderNodeWild(CGameModel *self, const char *name);
 CRenderNode *CGameModel_RenderNodeRef(CGameModel *self, uint32_t i);
-/* a reference of CGameModel_RenderNodeRef dropped (the count at 0x0, nothing is freed), *slot cleared */
+/* 1 when a render node of the model has such a reference (its destruction would stop at the CHECK) */
+byte CGameModel_NodesHeld(const CGameModel *self);
+/* a reference of CGameModel_RenderNodeRef dropped (the count refs, nothing is freed), *slot cleared */
 static inline void RenderNode_Unref(CRenderNode **slot) {
 	if (*slot) {
-		(*(int *)*slot)--;
+		(*slot)->refs--;
 		*slot = NULL;
 	}
 }

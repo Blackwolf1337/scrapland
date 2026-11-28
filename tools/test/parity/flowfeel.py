@@ -41,6 +41,8 @@ FLOWS = {
         'tele': (['DM_Door_Teleporter_01', 'DM_Door_Teleporter_02'], 0, -150, 1, 10.0),
         'metro': (['DM_Door_Metro_Press'], 150, 0, 1, 4.0),
         'poss': (['Sentinel_01', 'Sentinel_02', 'Sentinel_03'], 0, -200, 3, 30.0),
+        # possinv: an invulnerable sentinel, which CharConversor.Possession refuses: no flash, no view change (a miss)
+        'possinv': (['Sentinel_02'], 0, -200, 3, 5.0),
     },
     # the own ship (single player's PlayerShip, a client's PlayerShip<n> of the instance's log): boarded by the use of
     # its arrow through the test lines (Parking.UseShip, the instance's "use"; the test goto selects no ship with the
@@ -49,6 +51,9 @@ FLOWS = {
     # on (single player's own ship stands on no box, under a roof: it cannot land where it stood)
     'DownTown': {
         'board': (['@own'], 0, -700, 1, 0.0),
+        # boardkey: the same with the use key (XTEST left button) while the arrow is on the ship (the goto faces it from
+        # nearer, the client's prediction starts the boarding, Play_FlowStart)
+        'boardkey': (['@own'], 0, -350, 1, 0.0),
     },
 }
 LAND_BOX = {'DownTown': 'ParkParking_Junkyard'}
@@ -137,24 +142,26 @@ def run_side(a, side):
         for flow in a.flows:
             if flow == 'land':
                 continue
-            spec = FLOWS.get(a.level, FLOWS.get(a.level.capitalize(), {})).get(flow)
+            spec = next((v for k, v in FLOWS.items() if k.lower() == a.level.lower()), {}).get(flow)
             if not spec:
                 continue
-            if flow == 'board':
-                ship_flows(a, g, hostg, side, player, log, res, goto, world, spec)
+            if flow in ('board', 'boardkey'):
+                ship_flows(a, g, hostg, side, player, log, res, goto, world, spec, flow)
                 continue
             targets, dx, dz, button, settle = spec
             got = []
             for k in range(a.reps):
                 target = targets[k % len(targets)]
-                if flow == 'poss':
+                if flow in ('poss', 'possinv'):
                     world("Scrap.Set('EnergyBarActive', 1)")
+                    if flow == 'possinv':
+                        world("Scrap.GetEntity('%s').Invulnerable = 1" % target)
                     time.sleep(8.0)
                 goto(target, dx, dz)
                 # the arrow selects the target in the next frames; a press waits for the next tick: the pauses step
                 # through a 30 Hz tick
                 # (the characters walk on: the possession's press soon after)
-                time.sleep((0.5 if flow == 'poss' else 2.0) + (k * 7 % 10) / 10.0 / 30.0)
+                time.sleep((0.5 if flow in ('poss', 'possinv') else 2.0) + (k * 7 % 10) / 10.0 / 30.0)
                 me = 'Player0' if side == 'sp' else (parity.own_entity(parity.parse_ents(g.try_ask('entinfo', timeout=5)))
                                                        or {}).get('name', '?')
                 sel = g.try_ask('ent %s AutoSelectedEntity' % me, timeout=5)
@@ -196,7 +203,7 @@ def flow_result(got):
             'latency_max': max(lats) if lats else None, 'corrections': sum(x['corrections'] for x in got)}
 
 
-def ship_flows(a, g, hostg, side, player, log, res, goto, world, spec):
+def ship_flows(a, g, hostg, side, player, log, res, goto, world, spec, flow='board'):
     """board: the use of the own ship's arrow (test lines: the latency from the line to the first view change, the
     boarding's camera path, includes the channel's own delay); land (with --flows ...,land): the own ship back on its
     parking box, the latency from the strafe key to the first view change (the parking's camera and HUD); each
@@ -218,17 +225,30 @@ def ship_flows(a, g, hostg, side, player, log, res, goto, world, spec):
             break
         goto(ship, dx, dz)
         time.sleep(2.0 + (k * 7 % 10) / 10.0 / 30.0)
-        t0 = time.monotonic_ns()
-        if side == 'sp':
+        sel = None
+        if flow == 'boardkey':
+            me = 'Player0' if side == 'sp' else (parity.own_entity(parity.parse_ents(g.try_ask('entinfo', timeout=5)))
+                                                   or {}).get('name', '?')
+            sel = g.try_ask('ent %s AutoSelectedEntity' % me, timeout=5)
+            with scrap_mcp.XInput(feel.XGame(g)) as x:
+                t0 = time.monotonic_ns()
+                x.xtst.XTestFakeButtonEvent(x.dpy, 1, 1, 0)
+                x.x11.XSync(x.dpy, 0)
+                time.sleep(0.12)
+                x.xtst.XTestFakeButtonEvent(x.dpy, 1, 0, 0)
+                x.x11.XSync(x.dpy, 0)
+        elif side == 'sp':
+            t0 = time.monotonic_ns()
             g.ask('Parking.UseShip("Player0", "PlayerShip", "", "")')
         else:
+            t0 = time.monotonic_ns()
             hostg.ask('iline use %d %s' % (player, ship), inst=a.level)
         inship = parity.wait_for(lambda: feel.own_kind(feel.read_log(log), time.monotonic_ns()) == 'S', 40, 0.5)
         time.sleep(2.0)
         t1 = time.monotonic_ns()
         rows = read_view(log)
         lat = view_latency(rows, t0)
-        boards.append({'target': ship, 'latency': round(lat[0], 1) if lat else None, 'in_ship': bool(inship),
+        boards.append({'target': ship, 'selected': sel, 'latency': round(lat[0], 1) if lat else None, 'in_ship': bool(inship),
                        'corrections': corrections(rows, t0, t1)})
         print('flowfeel %s board %d: %s' % (side, k, boards[-1]), flush=True)
         if not inship or 'land' not in a.flows or not spot:
@@ -253,7 +273,7 @@ def ship_flows(a, g, hostg, side, player, log, res, goto, world, spec):
         print('flowfeel %s land %d: %s' % (side, k, lands[-1]), flush=True)
         if not onfoot:
             break
-    res['flows']['board'] = flow_result(boards)
+    res['flows'][flow] = flow_result(boards)
     if 'land' in a.flows:
         res['flows']['land'] = flow_result(lands)
 

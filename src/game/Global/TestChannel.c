@@ -1658,6 +1658,19 @@ static void TC_Line(tcBuf *b, const char *line) {
 		TC_Get(b, arg);
 		return;
 	}
+	/* "gvars": every engine variable with a number or text value, one "name<tab>value" line each */
+	if (!strcmp(line, "gvars")) {
+		for (const cGVar *v = GVar_First(); v; v = v->base.next) {
+			if (v->base.type == GVAR_INT) {
+				TC_Addf(b, "%s\t%d\n", v->base.name, v->value.i);
+			} else if (v->base.type == GVAR_FLOAT) {
+				TC_Addf(b, "%s\t%g\n", v->base.name, (double)v->value.f);
+			} else if (v->base.type == GVAR_STRING) {
+				TC_Addf(b, "%s\t%s\n", v->base.name, v->value.s ? v->value.s : "");
+			}
+		}
+		return;
+	}
 	/* an instance's line of its standard input (a -host game's children have none): "iline goto 0 Sputnik 900 0" */
 	if (TC_Verb(line, "iline", &arg) && Net_Side() == NET_INSTANCE) {
 		char copy[256];

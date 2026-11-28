@@ -293,12 +293,14 @@ static void ReplicaEnt_Apply(cEntity *e, const NetRepJVal *v) {
 		 * named effect of a character is a one-shot of the moment it was set */
 		g_PresIn++;
 		g_PresJournal++;
+		g_PresJournalEnt = e->name;
 		if (rc.creating && Entity_IsType(e, TYEN_WALKCHAR)) {
 			cWithLifeEntity_SetEmbeddedFX(e, v->u.s);
 		} else {
 			Entity_SetEmbeddedFX(e, v->u.s);
 		}
 		g_PresJournal--;
+		g_PresJournalEnt = NULL;
 		g_PresIn--;
 		rc.applying--;
 		return;
@@ -726,6 +728,7 @@ static void ReplicaEnt_Purge(void) {
 			continue;
 		}
 		ReplicaEnt_Count("client.purge:", cls, e->name);
+		NetScene_ClientUnlink(e);
 		cEntity_Del(e);
 		rc.purged++;
 	}
@@ -803,6 +806,7 @@ void ReplicaEnt_Frame(void) {
 			if (e) {
 				e->netSlot = (uint16_t)(slot + 1);
 				ReplicaEnt_Journal(slot, e);
+				Pres_ClientMarks(e);
 				Watch_Attach(slot, e, kind, tick, st);
 				/* the replicas linked to this slot's entity link to the new replica (the plate when the own ship
 				 * becomes a parked replica again) */
@@ -870,6 +874,8 @@ void ReplicaEnt_Present(cEntity *e, int kind, const NetRepState *a, const NetRep
 	}
 	cObjEntity *o = Obj(e);
 	o->radarShow = a->x[REPX_RADAR];
+	/* a mark of the server for this player alone over the snapshot's (include/scrap/pres.h) */
+	Pres_ClientMarkInt(e, "RadarShow", &o->radarShow);
 	if (CGameModel_IsLoaded(&o->model)) {
 		uint32_t fx = (uint32_t)a->x[REPX_FX], p = 0;
 		CGameModel_GetEffectParam(&o->model, 0, &p);
@@ -922,6 +928,10 @@ void ReplicaEnt_Present(cEntity *e, int kind, const NetRepState *a, const NetRep
 	w->arrow.canUse = a->x[REPX_ARROW] & 1;
 	w->arrow.canView = (a->x[REPX_ARROW] >> 1) & 1;
 	w->arrow.canMission = (a->x[REPX_ARROW] >> 2) & 1;
+	int mission = w->arrow.canMission;
+	if (Pres_ClientMarkInt(e, "ArrowCanMission", &mission)) {
+		w->arrow.canMission = (byte)(mission != 0);
+	}
 	w->arrow.coneStatus = (a->x[REPX_ARROW] >> 3) & 3;
 	w->arrow.tgType = a->x[REPX_ARROW] >> 8;
 	if (w->actCtrl && w->actCtrl->cls && w->actCtrl->cls->dynShip) {
