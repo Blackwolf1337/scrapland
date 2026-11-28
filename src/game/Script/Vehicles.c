@@ -20,6 +20,7 @@
  */
 #include <string.h>
 
+#include "scrap/coop.h"
 #include "scrap/game.h"
 #include "scrap/play.h"
 #include "scrap/players.h"
@@ -637,11 +638,15 @@ static byte Veh_DeathSingle(const nativeVal_t *v, const nativeVal_t *looser, con
 	if (mine > 0) {
 		mine = Mode_G(VEH, "DelPlayerShipOnDeath", del) ? Native_True(del) : -1;
 	}
-	/* the owner in it dies with it before single player's loss deletes it */
+	/* the owner in it dies with it before single player's loss deletes it; a coop member that died in it loses no
+	 * ship of the party's hangar (single player's death loads the save again, which has it): its own ship of the
+	 * scripts is gone (Rep_Death; its next one comes at its new character) */
+	byte keep = 0;
 	if (mine > 0 && owner >= 0) {
+		keep = Coop_On() && (Players_Get(owner) == Native_Ent(v) || Rep_PlayerDead(owner));
 		Rep_OwnDied(owner);
 	}
-	byte lost = mine >= 0 && (!mine || Veh_LosePlayerShip());
+	byte lost = mine >= 0 && (!mine || keep || Veh_LosePlayerShip());
 	if (owner >= 0) {
 		Players_Leave(was);
 	}

@@ -82,17 +82,31 @@ endsteps() {
 		done
 	fi
 }
-# CHAP_HANGAR=<ship text> (or 1 for the end game ship of a real save: an SPoliBoss1 with every weapon and upgrade): a
-# copy of the first data with the party's hangar ship set (Hangar.iHangarShip 0, Hangar.HangarShip1), the ship a single
-# player has built by then (the story points carry the junkyard's lifeboat: the chains never build one); the later
-# chapters keep it in the story
+# CHAP_HANGAR=<ship text> (or 1 for the end game ship of a real save with every weapon: an SPoliBoss1 with every upgrade,
+# the Vulcan and the Devastator in its first slot, the save's text had none: the final fight's second phase needs the
+# Vulcan, which single player's ship of the end game has; before, the called ship of every weapon covered it): a
+# test condition, a copy of the first data with the party's hangar ship set (Hangar.iHangarShip 0, Hangar.HangarShip1),
+# the ship a single player has built by then (the story points carry the junkyard's lifeboat); the later chapters keep
+# it in the story. The members get it as single player's own ship (their own copy at the parking, boarded by its use
+# arrow). CHAP_BUILD=1 instead: the real flow, when the story's hangar has no built ship the first chapter starts with
+# pa's trip to the junkyard, the editor's keypad and a ship built into hangar 1 on pa's client (SCRAP_COOP_SHIPEDIT
+# with build: the first standard ship of the story's list, the party's money), then the platform back
 if [ -n "$CHAP_HANGAR" ] && [ -f "$data/party.story" ]; then
 	ship=$CHAP_HANGAR
-	[ "$ship" = 1 ] && ship='SPoliBoss1<-MPOLIBOSS1<-MPOLIBOSS1<-<-<-0,15,0,7,7,6,1<-150<-1,1,1,1,1,1'
+	[ "$ship" = 1 ] && ship='SPoliBoss1<-MPOLIBOSS1<-MPOLIBOSS1<-<-<-1,15,1,7,7,6,1<-150<-1,1,1,1,1,1'
 	rm -rf "$S/$tag-0-data" && cp -a "$data" "$S/$tag-0-data" &&
 		python3 "$R/tools/test/parity/storyedit.py" "$S/$tag-0-data" Hangar.iHangarShip=0 "Hangar.HangarShip1=$ship" > /dev/null &&
 		data=$S/$tag-0-data
 fi
+# the story's hangar has no built ship (the spare ship or none flown, every hangar empty)
+nobuilt() {
+	local k
+	[ "$(val "$1/party.story" Hangar.iHangarShip)" = 9 ] || return 1
+	for k in 1 2 3 4 5 6 7 8 9; do [ -n "$(val "$1/party.story" Hangar.HangarShip$k)" ] && return 1; done
+	return 0
+}
+build=
+[ -n "$CHAP_BUILD" ] && [ -f "$data/party.story" ] && nobuilt "$data" && build=1
 n=0
 while [ $n -lt $max ]; do
 	n=$((n + 1))
@@ -139,6 +153,8 @@ while [ $n -lt $max ]; do
 	Mission_AfterFinalFight) endch=100 lv=ABIndoor extra=GamblinDen;;
 	*) extra=;;
 	esac
+	# the first chapter's ship building (CHAP_BUILD) needs the junkyard
+	[ -n "$build" ] && [ $n = 1 ] && extra="$extra Junkyard"
 	if [ "$CHAP_LEVELS" = auto ]; then
 		ls=$(printf '%s\n' "$from" "$lv" "$arena" "$(nextlv "$mis")" $extra | grep -v '^$' | grep -vx Orbit | awk '!s[$0]++' | paste -sd,)
 		export CHAP_WORLD_ARGS="$worldargs -instport:$((port + 1)) -levels:${ls:-Orbit}${arena:+ -keep:$arena,$lv}"
@@ -147,6 +163,19 @@ while [ $n -lt $max ]; do
 	{
 		echo "# autochain $tag $n: $from -> $lv, $mis"
 		echo "$from|wait 10||||"
+		if [ -n "$build" ] && [ $n = 1 ]; then
+			# CHAP_BUILD: pa builds the party's ship in the junkyard (its editor on pa's client), the others wait
+			if [ "$from" != Junkyard ]; then
+				echo "w|inst $from travel \$a Junkyard|pa .* is in Junkyard|150|pa travels to the junkyard to build a ship (any time)"
+				echo "Junkyard|wait 15||||"
+			fi
+			echo "Junkyard|inst Junkyard goto \$a DM_EditKeyboard 0 250||||"
+			echo "Junkyard|wait 3||||"
+			echo "Junkyard|inst Junkyard use \$a DM_EditKeyboard|ui: the shipedit opens on the client of player \$a|60|the editor opens on pa's client"
+			echo "Junkyard|-|ui: player \$a closed the ship editor|120|pa's editor closes"
+			echo "Junkyard|poll inst Junkyard story get Hangar.iHangarShip|Hangar.iHangarShip = 0|30|the party flies the ship built into hangar 1"
+			from=Junkyard
+		fi
 		if [ "$from" != "$lv" ]; then
 			echo "w|inst $from travel \$a $lv|pa .* is in $lv|150|pa travels to $lv (any time)"
 			[ "$np" -ge 2 ] && echo "w|inst $from leader \$b|pb .* is in $lv|150|pb goes to its leader in $lv (any time)"
@@ -258,7 +287,7 @@ while [ $n -lt $max ]; do
 			for l in "${pl[@]}"; do rlines="$rlines;inst $lv $l"; done
 			rlines=${rlines#;}
 		fi
-		CHAP_REARM="$rearm" CHAP_REARM_LINES="$rlines" CHAP_ABORT="${CHAP_ABORT-coop: the mission failed}" CHAP_ENV="$CHAP_ENV ${!envv}" "$T/chap.sh" "$tag$n" "$port" "$data" "$steps" > "$S/$tag$n.out" 2>&1
+		CHAP_REARM="$rearm" CHAP_REARM_LINES="$rlines" CHAP_ABORT="${CHAP_ABORT-coop: the mission failed}" CHAP_ENV="$CHAP_ENV ${!envv}${build:+ SCRAP_COOP_SHIPEDIT=8:build}" "$T/chap.sh" "$tag$n" "$port" "$data" "$steps" > "$S/$tag$n.out" 2>&1
 		cp "$S/$tag$n.out" "$S/$tag$n-try$try.out"
 		grep -E "^(FAIL|chap )" "$S/$tag$n.out"
 		grep -q "ok: the next mission after" "$S/$tag$n.out" && break
@@ -268,6 +297,7 @@ while [ $n -lt $max ]; do
 		echo "autochain $tag: stopped in $mis (chapter $n)"
 		exit 1
 	fi
+	build=
 	# CHAP_CLEAN=1: the chapter's game folders go once it passed (about 45 MB a player; its logs and data stay)
 	[ -n "$CHAP_CLEAN" ] && rm -rf "$S/g-$tag$n-"* "$S/g-world-$tag$n"
 	data=$S/$tag-$n-data

@@ -128,17 +128,14 @@ const uint8_t *Travel_KeyOfPlayer(int i) {
 static void Tr_State(int i) {
 	char v[64];
 	TrPlayer *p = &tr.pl[i];
-	cEntity *e = Players_Get(i);
 
 	Str_PrintfQuiet(v, sizeof(v), "%d", Players_Money(i));
 	CoordKv_Set(p->state, &p->len, sizeof(p->state), "money", v);
 	Str_PrintfQuiet(v, sizeof(v), "%.3f", (double)Players_Alarm(i)->value);
 	CoordKv_Set(p->state, &p->len, sizeof(p->state), "alarm", v);
-	/* char, faction, rank, arrests, wanted (include/scrap/faction.h) */
+	/* char, faction, rank, arrests, wanted (include/scrap/faction.h); the hangar is single player's Hangar.* save
+	 * variables, kept as they change (Global/SaveVars.c) */
 	Faction_State(i, p->state, &p->len, sizeof(p->state));
-	if (e && NetPl_Kind(e) == NETREP_SHIP) {
-		Travel_Boarded(i, e);
-	}
 }
 
 /* ---- the coordinator's connection ---- */
@@ -559,10 +556,10 @@ void Travel_Joined(int player) {
 		Alarm_Set(Players_CurAlarm(), (float)crt_atof(v));
 		Players_Leave(was);
 	}
-	/* single player's flows: the way point of the trip as single player's MarkWayPoint leaves it (Spawn, ComeFrom of
+	/* a free world: the way point of the trip as single player's MarkWayPoint leaves it (Spawn, ComeFrom of
 	 * the player): the junkyard's platform arrives at DM_Player_Spawn_Junkyard, where Parking.PlayerJoin puts the
 	 * player's ship on the junker parking */
-	if (Rep_SpFlows() && !strncmp(p->entrance, "DM_Player_Spawn_", 16)) {
+	if (Rep_FreeWorld() && !strncmp(p->entrance, "DM_Player_Spawn_", 16)) {
 		int was = Players_Enter(player);
 		SaveVar_Set("Spawn", p->entrance);
 		SaveVar_Set("ComeFrom", p->door);
@@ -665,7 +662,7 @@ static byte Tr_SuperDeal(const char *level, char *deal, int cap) {
 
 byte Travel_QLoad(const char *map) {
 	int i = Players_Current();
-	if (!Rep_SpFlows() || i < 0 || i >= PLAYERS_MAX) {
+	if (!Rep_FreeWorld() || i < 0 || i >= PLAYERS_MAX) {
 		return 0;
 	}
 	const char *s = strrchr(map, '/');
@@ -710,7 +707,7 @@ byte Travel_QLoad(const char *map) {
 }
 
 byte Travel_SessionEnd(byte won) {
-	if (!Rep_SpFlows() || !strchr(Instance_Id(), COORD_SESSION)) {
+	if (!Rep_FreeWorld() || !strchr(Instance_Id(), COORD_SESSION)) {
 		return 0;
 	}
 	for (int i = 0; i < PLAYERS_MAX; i++) {
@@ -832,18 +829,6 @@ byte Travel_Message(Net2Host *host, int conn, const uint8_t *data, int size) {
 	return 0;
 }
 
-/* ---- the owned ship ---- */
-
-void Travel_Boarded(int player, cEntity *ship) {
-	char text[512];
-	TrPlayer *p = &tr.pl[player];
-	if (!p->used || !ShipEdit_ShipText(ship, text, sizeof(text)) || !text[0]) {
-		return;
-	}
-	CoordKv_Set(p->state, &p->len, sizeof(p->state), "ship", text);
-	Sputniks_Boarded(player, text);
-}
-
 byte Travel_GetVar(int player, const char *key, char *out, int cap) {
 	if (player < 0 || player >= PLAYERS_MAX || !tr.pl[player].used) {
 		out[0] = 0;
@@ -865,43 +850,6 @@ void Travel_EachVar(int player, void (*fn)(const char *key, const char *value, v
 byte Travel_SetVar(int player, const char *key, const char *value) {
 	TrPlayer *p = player >= 0 && player < PLAYERS_MAX ? &tr.pl[player] : NULL;
 	return p && p->used && CoordKv_Set(p->state, &p->len, sizeof(p->state), key, value);
-}
-
-cEntity *Travel_OwnShip(int player, const vec3_t *pos, float yaw) {
-	char text[512];
-	nativeVal_t c[3], tp, out, ang[3], at;
-	TrPlayer *p = &tr.pl[player];
-	cEntity *ship = NULL;
-
-	if (!p->used || !CoordKv_Get(p->state, p->len, "ship", text, sizeof(text)) || !text[0]) {
-		return NULL;
-	}
-	Native_SetFloat(&c[0], pos->x);
-	Native_SetFloat(&c[1], pos->y);
-	Native_SetFloat(&c[2], pos->z);
-	Mode_Tuple3(&tp, &c[0], &c[1], &c[2]);
-	Native_SetNone(&out);
-	if (PORT_CALL(ShipEdit, CreateShipFromSaveVar, &out, "svs", text, &tp, "Parked") && out.type == NV_ENT &&
-		(ship = Native_Ent(&out)) != NULL) {
-		Native_SetFloat(&ang[0], 0.0);
-		Native_SetFloat(&ang[1], yaw);
-		Native_SetFloat(&ang[2], 0.0);
-		Mode_Tuple3(&at, &ang[0], &ang[1], &ang[2]);
-		nativeVal_t one;
-		Native_SetInt(&one, 1);
-		if (!Native_EntSet(ship, ship->name, "Ang", &at) || !Native_EntSet(ship, ship->name, "Active", &one) ||
-			!PORT_CALL(Parking, SetShipAsParked, NULL, "s", ship->name)) {
-			Native_ErrPrint();
-		}
-		Native_Free(&at);
-		Con_Printf("instance: player %d called its own ship %s (%s)\n", player, ship->name, text);
-	} else {
-		ship = NULL;
-		Native_ErrPrint();
-	}
-	Native_Free(&out);
-	Native_Free(&tp);
-	return ship;
 }
 
 /* ---- tests ---- */
@@ -931,7 +879,7 @@ void Travel_TestUse(int player, const char *entity, const char *option) {
 			a->iOpt = k;
 		}
 	}
-	if (Places_TestUse(player, t, a->iOpt) || Sputniks_Use(player, t)) {
+	if (Places_TestUse(player, t, a->iOpt)) {
 		return;
 	}
 	Con_Printf("instance: player %d uses %s (%s)\n", player, entity, a->nOpt ? cArrowIndicator_GetOpt(a, a->iOpt) : "");

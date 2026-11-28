@@ -429,42 +429,23 @@ byte Coop_Revives(const nativeVal_t *name) {
 	return !Coop_On() || (e && Players_Of(e) >= 0);
 }
 
-void Coop_Boarded(int i, cEntity *ship) {
-	static const char *const cb[2][2] = { { "SwitchCharMissionCallback", "SwitchCharMissionCallbackAux" },
-		{ "SwitchVehicleMissionCallback", "SwitchVehicleMissionCallbackAux" } };
-	byte called;
-	if (!Coop_On() || !Mode_Import("Parking")) {
-		Native_ErrClear();
-		return;
+byte Coop_PilotCallbacks(byte boarding) {
+	int i = Players_Current();
+	if (!Coop_On() || i < 0 || i >= PLAYERS_MAX) {
+		return 1;
 	}
 	/* single player has one pilot: the callbacks of boarding run for the first member in a ship, the ones of leaving for
 	 * that member (DestroyMickus' scan: a second member's boarding started a second scan, bound to that member) */
 	cEntity *p = g_Coop.pilot >= 0 && Rep_PlayerConn(g_Coop.pilot) >= 0 ? Players_Get(g_Coop.pilot) : NULL;
 	byte first = strcmp(Party_Rule("pilot", "first"), "each") != 0;
-	if (first && (ship ? g_Coop.pilot >= 0 && g_Coop.pilot != i && p && NetPl_Kind(p) == NETREP_SHIP : g_Coop.pilot != i)) {
-		Con_Printf("coop: player %d %s a ship: the callbacks stay with player %d\n", i, ship ? "into" : "out of", g_Coop.pilot);
-		return;
+	if (first && (boarding ? g_Coop.pilot >= 0 && g_Coop.pilot != i && p && NetPl_Kind(p) == NETREP_SHIP :
+		g_Coop.pilot != i)) {
+		Con_Printf("coop: player %d %s a ship: the callbacks stay with player %d\n", i, boarding ? "into" : "out of",
+			g_Coop.pilot);
+		return 0;
 	}
-	g_Coop.pilot = ship ? i : -1;
-	/* a member without an own ship: the ship it boarded stands for it while the callbacks run (single player always has
-	 * its own there: a super deal's start sets Parking.PlayerShip.Invulnerable); none again after them, so that ship's
-	 * death is no own ship's (Vehicles.OnDeath, the deal's respawns) */
-	cEntity *stand = ship && !Players_Ship(i) ? ship : NULL;
-	if (stand) {
-		Players_SetShip(i, stand);
-	}
-	int was = Players_Enter(i);
-	for (int k = 0; k < 2; k++) {
-		if (!Mode_CallIf("Parking", cb[ship != NULL][k], &called)) {
-			Native_ErrPrint();
-		} else if (called) {
-			Con_Printf("coop: player %d %s a ship: Parking.%s\n", i, ship ? "into" : "out of", cb[ship != NULL][k]);
-		}
-	}
-	Players_Leave(was);
-	if (stand && Players_Ship(i) == stand) {
-		Players_SetShip(i, NULL);
-	}
+	g_Coop.pilot = boarding ? i : -1;
+	return 1;
 }
 
 /* player i asks to go to its party's leader (the coordinator knows where it plays) */
@@ -847,8 +828,15 @@ void Coop_Died(int i, cEntity *e) {
 	Native_SetStr(&a[1], "");
 	g_Coop.partyDead = member ? 2 : 1;
 	int was = Players_Enter(i);
+	/* the dead entity is the member's "player" during the hook, as single player's dead one is its player then (the
+	 * final fight's OnPlayerDeath compares their names; a dead ship of single player's flows has lost its slot) */
+	cEntity *had = Players_Get(i);
+	Players_SetOwner(PLAYERS_NET_SLOT + i, e);
 	if (!Mode_Import("Chars") || !PORT_CALL(Chars, MainCharDeath, NULL, "vv", &a[0], &a[1])) {
 		Native_ErrPrint();
+	}
+	if (Players_Get(i) == e) {
+		Players_SetOwner(PLAYERS_NET_SLOT + i, had);
 	}
 	Players_Leave(was);
 	g_Coop.partyDead = 0;
@@ -925,69 +913,6 @@ byte Coop_Spawn(int player, vec3_t *pos, float *yaw) {
 		}
 	}
 	return 0;
-}
-
-cEntity *Coop_HangarShip(const vec3_t *p, float yaw) {
-	char var[CP_NAME];
-	nativeVal_t c[3], pos, cad, out;
-	const char *n = SaveVar_Get("Hangar.iHangarShip");
-	int k = n ? crt_atoi(n) : -1;
-	/* the hangar's aux slot (9) is the junkyard's lifeboat of the story's start: a standard ship then, as the single
-	 * player takes a parked one; the lifeboat where the level has none of those (GDB: the bishops' ships only) */
-	Native_SetFloat(&c[0], p->x);
-	Native_SetFloat(&c[1], p->y);
-	Native_SetFloat(&c[2], p->z);
-	Mode_Tuple3(&pos, &c[0], &c[1], &c[2]);
-	if (k == 9) {
-		nativeVal_t ang;
-		Native_SetFloat(&ang, yaw);
-		Native_SetNone(&out);
-		cEntity *std = PORT_CALL(Parking, CreateParkedShip, &out, "vv", &pos, &ang) && out.type == NV_ENT ? Native_Ent(&out) : NULL;
-		Native_ErrClear();
-		Native_Free(&out);
-		if (std) {
-			Native_Free(&pos);
-			return std;
-		}
-		Str_Copy(var, "Hangar.HangarShipAux", sizeof(var));
-	} else {
-		Str_PrintfQuiet(var, sizeof(var), "Hangar.HangarShip%d", k + 1);
-	}
-	const char *text = k >= 0 && k <= 9 ? SaveVar_Get(var) : NULL;
-	if (!text || !text[0] || text[0] == '<') {
-		Native_Free(&pos);
-		return NULL;
-	}
-	/* Parking.CreatePlayerShip's ship of the hangar the story flies, a parked one for the member */
-	Native_SetStr(&cad, text);
-	Native_SetNone(&out);
-	cEntity *ship = NULL;
-	if (Mode_Import("ShipEdit") && PORT_CALL(ShipEdit, CreateShipFromSaveVar, &out, "vvs", &cad, &pos, "Parked") &&
-		out.type == NV_ENT && (ship = Native_Ent(&out)) != NULL) {
-		int one = 1;
-		vec3_t ang = { 0.0f, yaw, 0.0f };
-		Entity_VarI(ship, "Active", &one, 1);
-		Entity_VarI(ship, "ActiveCMask", &one, 1);
-		Obj_SetAng(ship, &ang);
-		if (!PORT_CALL(Parking, SetShipAsParked, NULL, "s", ship->name)) {
-			Native_ErrPrint();
-		}
-		Con_Printf("coop: the party's hangar ship %s (%s)\n", ship->name, var);
-	} else {
-		Native_ErrPrint();
-	}
-	Native_Free(&out);
-	Native_Free(&cad);
-	Native_Free(&pos);
-	return ship;
-}
-
-byte Coop_NoShipCall(void) {
-	return Coop_On() && !g_IsMapOutDoor;
-}
-
-byte Coop_UseAny(cEntity *t) {
-	return Coop_On() && t && !Entity_IsType(t, TYEN_CAR);
 }
 
 void Coop_Spawned(cEntity *e) {
@@ -1077,7 +1002,7 @@ cEntity *Coop_StandInEntity(void) {
 }
 
 const char *Coop_MainCharName(void) {
-	int i = Coop_On() || Rep_SpFlows() ? Players_Acting() : PLAYERS_NONE;
+	int i = Rep_SpFlows() ? Players_Acting() : PLAYERS_NONE;
 	if (i == PLAYERS_NONE) {
 		return NULL;
 	}
@@ -1086,7 +1011,7 @@ const char *Coop_MainCharName(void) {
 }
 
 byte Coop_Adopts(int i, cEntity *e) {
-	int kind = Coop_On() || Rep_SpFlows() ? NetPl_Kind(e) : 0;
+	int kind = Rep_SpFlows() ? NetPl_Kind(e) : 0;
 	if ((kind != NETREP_CHAR && kind != NETREP_SHIP) || WLife(e)->life <= 0) {
 		return 0;
 	}
@@ -1260,9 +1185,16 @@ byte Coop_SceneHolds(void) {
 	return Coop_On() && g_Coop.inScene;
 }
 
+void Coop_SceneStart(byte on) {
+	g_Coop.sceneStarting = on;
+}
+
+byte Coop_SceneCam(void) {
+	return Coop_On() && (g_Coop.inScene || g_Coop.sceneStarting);
+}
+
 byte Coop_Holds(int i) {
-	return Coop_On() && (g_Coop.inScene || (i >= 0 && i < PLAYERS_MAX && (Sputniks_CoopHolds(i) ||
-		g_Coop.pl[i].held[0])));
+	return Coop_On() && (g_Coop.inScene || (i >= 0 && i < PLAYERS_MAX && g_Coop.pl[i].held[0]));
 }
 
 int Coop_HeldPlayer(cEntity *e) {
@@ -1275,26 +1207,12 @@ int Coop_HeldPlayer(cEntity *e) {
 }
 
 int Coop_UsrRead(int slot) {
-	return (Coop_On() || Rep_SpFlows()) && slot >= PLAYERS_NET_SLOT && slot < PLAYERS_NET_SLOT + PLAYERS_MAX ? 0 : slot;
+	return Rep_SpFlows() && slot >= PLAYERS_NET_SLOT && slot < PLAYERS_NET_SLOT + PLAYERS_MAX ? 0 : slot;
 }
 
-int Coop_UsrSlot(cEntity *e, int old, int slot) {
-	if (!Coop_On()) {
-		/* single player's flows of the players (include/scrap/play.h, Rep_SpFlows): the scripts' 0 is the acting
-		 * player's slot */
-		if (!Rep_SpFlows()) {
-			return slot;
-		}
-		if (slot >= 0 && slot < MAX_LOCAL_PLAYERS) {
-			int i = Players_Acting();
-			slot = old >= PLAYERS_NET_SLOT && old < PLAYERS_NET_SLOT + PLAYERS_MAX ? old :
-				i == PLAYERS_NONE ? slot : PLAYERS_NET_SLOT + i;
-		}
-		/* the server steps a player's entity from the moment the scripts give it to the player, as single player's
-		 * from that frame on (Rep_OwnFrame); one they take from it steps by itself again */
-		Obj(e)->netStep = slot >= PLAYERS_NET_SLOT && slot < PLAYERS_NET_SLOT + PLAYERS_MAX;
-		return slot;
-	}
+/* the coop story's slot of Coop_UsrSlot: a member's character or ship the scripts take is held for the member, the
+ * scripts' 0..3 is the held member's slot again, else the member's own, else the acting member's */
+static int Cp_UsrSlot(cEntity *e, int old, int slot) {
 	if (slot == -1 && old >= PLAYERS_NET_SLOT && old < PLAYERS_NET_SLOT + PLAYERS_MAX) {
 		/* a dead one is no ride of the scripts: its member gets a new character */
 		if (!Entity_IsType(e, TYEN_WITH_LIFE) || WLife(e)->life > 0) {
@@ -1320,6 +1238,25 @@ int Coop_UsrSlot(cEntity *e, int old, int slot) {
 	}
 	g_Coop.pl[i].held[0] = 0;
 	return PLAYERS_NET_SLOT + i;
+}
+
+int Coop_UsrSlot(cEntity *e, int old, int slot) {
+	/* single player's flows of the players (include/scrap/play.h, Rep_SpFlows): the scripts' 0 is the acting player's
+	 * slot */
+	if (!Rep_SpFlows()) {
+		return slot;
+	}
+	if (Coop_On()) {
+		slot = Cp_UsrSlot(e, old, slot);
+	} else if (slot >= 0 && slot < MAX_LOCAL_PLAYERS) {
+		int i = Players_Acting();
+		slot = old >= PLAYERS_NET_SLOT && old < PLAYERS_NET_SLOT + PLAYERS_MAX ? old :
+			i == PLAYERS_NONE ? slot : PLAYERS_NET_SLOT + i;
+	}
+	/* the server steps a player's entity from the moment the scripts give it to the player, as single player's from
+	 * that frame on (Rep_OwnFrame); one they take from it steps by itself again */
+	Obj(e)->netStep = slot >= PLAYERS_NET_SLOT && slot < PLAYERS_NET_SLOT + PLAYERS_MAX;
+	return slot;
 }
 
 /* the other members on foot next to the member of the scene */
@@ -1485,10 +1422,21 @@ void Coop_ConvEnter(void) {
 	Native_Free(&c);
 }
 
-void Coop_ConvEnd(void) {
-	/* the member's context for the rest of the machine's end (the dispatch point around it leaves it again) */
-	if (Coop_On() && g_Coop.conv >= 0) {
-		Players_Enter(g_Coop.conv);
+void Coop_ConvEnd(const char *machine) {
+	if (!Coop_On()) {
+		return;
+	}
+	/* the machine's user (Players_OfMachine: with two members in two machines at once the end of the first ran in the
+	 * context of the one that entered last, and its machine stayed busy), else the member that entered last, for the
+	 * rest of the machine's end (the dispatch point around it leaves it again) */
+	int i = Players_OfMachine(machine ? World_FindEntity(machine) : NULL);
+	if (i < 0) {
+		i = g_Coop.conv;
+	}
+	if (i >= 0 && i < PLAYERS_MAX) {
+		Players_Enter(i);
+	}
+	if (i == g_Coop.conv) {
 		g_Coop.conv = -1;
 	}
 }
@@ -1574,6 +1522,7 @@ void Coop_ClientKeys(char *text, int size) {
 /* ================================ client ================================ */
 
 #define CP_ANSWER_SECS 2.0			/* test: a question's answer after this */
+#define CP_EDIT_BUILD_SECS 8.0		/* test: s the ship editor stays open at least when a ship is built in it */
 #define CP_CONV_SECS 3.0			/* test: the conversor's pick after this */
 
 /* the video the next level load plays (a headless client plays none) */
@@ -1691,7 +1640,7 @@ static void Cp_ClientGone(void) {
 
 void Coop_ClientFrame(void) {
 	static double answerSecs = -1.0, editSecs, convSecs, sputnikSecs;
-	static int answer;
+	static int answer, editBuild, editStep;
 	static char conv[CP_NAME];
 	static int convVisits;
 	static int uiKind;
@@ -1702,6 +1651,8 @@ void Coop_ClientFrame(void) {
 		answer = !a ? -1 : !crt_strncmp(a, "yes", 3) ? 1 : !crt_strncmp(a, "no", 2) ? 0 : -1;
 		answerSecs = a && strchr(a, ':') ? atof(strchr(a, ':') + 1) : CP_ANSWER_SECS;
 		editSecs = e ? atof(e) : 0.0;
+		editBuild = e && strstr(e, ":build") != NULL;
+		editSecs = editBuild && editSecs < CP_EDIT_BUILD_SECS ? CP_EDIT_BUILD_SECS : editSecs;
 		Str_PrintfQuiet(conv, sizeof(conv), "%.*s", cv ? (int)strcspn(cv, ":") : 0, cv ? cv : "");
 		convSecs = cv && strchr(cv, ':') ? atof(strchr(cv, ':') + 1) : CP_CONV_SECS;
 		sputnikSecs = sp ? atof(sp) : 0.0;
@@ -1720,6 +1671,7 @@ void Coop_ClientFrame(void) {
 	if (uk != uiKind) {
 		uiKind = uk;
 		uiAt = Watch_ShownTime();
+		editStep = 0;
 	}
 	/* the test's answer once per interface shown (uiAt far ahead after it) */
 	double uiSecs = Watch_ShownTime() - uiAt;
@@ -1727,12 +1679,21 @@ void Coop_ClientFrame(void) {
 		uiAt = 1e30;
 		Ui_ClientYesNo((byte)answer);
 	}
+	/* ":build": a ship is built into hangar 1 first, as a player clicks the editor's first hangar and its ship type
+	 * (the first standard ship of the story's list, bought with the party's money) */
+	static const char *const buildClicks[] = { "Hangar1", "ShipType" };
+	if (editBuild && uiKind == UI_K_SHIPEDIT && editStep < 2 && uiSecs >= 1.0 + 2.0 * editStep) {
+		Con_Printf("coop: test: the ship editor's %s (%s)\n", buildClicks[editStep],
+			Scorer_AcceptItem(0, buildClicks[editStep]) ? "clicked" : "not there");
+		editStep++;
+	}
 	if (editSecs > 0.0 && uiKind == UI_K_SHIPEDIT && uiSecs >= editSecs) {
 		uiAt = 1e30;
-		/* the hangar's spare ship is chosen (the editor's exit saves HangarTab.currentHangar as Hangar.iHangarShip) */
+		/* the hangar's spare ship is chosen (the editor's exit saves HangarTab.currentHangar as Hangar.iHangarShip),
+		 * else the one built */
 		nativeVal_t spare;
 		Native_SetInt(&spare, 9);
-		if (SaveVar_Get(CP_HANGAR "HangarShipAux") && (!Mode_Import("HangarTab") ||
+		if (!editBuild && SaveVar_Get(CP_HANGAR "HangarShipAux") && (!Mode_Import("HangarTab") ||
 			!Mode_SetModVar("HangarTab", "currentHangar", &spare))) {
 			Native_ErrPrint();
 		}

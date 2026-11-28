@@ -408,7 +408,7 @@ const char *Faction_CharClass(int i) {
 	if (p && t && fr.freeroam && p->faction >= 0) {
 		const FactionDef *f = &t->f[p->faction];
 		cls = p->armoured && f->armour[0] ? f->armour : Faction_PlayClass(f, Fr_Rank(p));
-	} else if (Rep_SpFlows() && (save = Fr_SaveChar(i)) != NULL) {
+	} else if (Rep_FreeWorld() && (save = Fr_SaveChar(i)) != NULL) {
 		cls = save;
 	} else if (p && p->charCls[0]) {
 		cls = p->charCls;
@@ -880,12 +880,12 @@ void Faction_Input(int i, cEntity *e, NetRepInput *in) {
 	}
 	/* the use button on a desk: join or leave (not the game's use, not a ship) */
 	byte desk = NetPl_Kind(e) == NETREP_CHAR && Fr_IsDesk(WChar_Victim(e));
-	byte use = (in->buttons & (NETREP_IN_SWITCH | NETREP_IN_ACT3)) != 0;
+	byte use = (in->buttons & NETREP_IN_ACT3) != 0;
 	if (desk && use) {
 		if (!p->useHeld) {
 			Fr_Request(i, FA_JOIN);
 		}
-		in->buttons &= (uint16_t)~(NETREP_IN_SWITCH | NETREP_IN_ACT3);
+		in->buttons &= (uint16_t)~NETREP_IN_ACT3;
 	}
 	p->useHeld = desk && use;
 }
@@ -1099,8 +1099,7 @@ static int Fr_Ship(int i, cEntity *e) {
 		return 0;
 	}
 	p->callShip = 1;
-	Rep_TestSwitch(i, 1);
-	int ok = !p->callShip;
+	int ok = Rep_CallFactionShip(i);
 	p->callShip = 0;
 	Fr_Notice(i, ok ? FT_SHIP : FT_NO_SHIP, 0, NULL, NULL);
 	return ok;

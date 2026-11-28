@@ -65,8 +65,6 @@
 #define PLAY_BOT_FACE_SIDE 0.45f		/* radians it looks past it: the camera behind the own character is on the
 										   line to the other one, which the own character would hide */
 #define PLAY_ERRS 16384					/* errors kept for the percentiles of the status */
-#define PLAY_HINTS 3					/* times the switch key's hint shows for each kind of own entity */
-#define PLAY_HINT_SECS 8.0				/* s a hint stays on the message line */
 
 /* what the prediction collides with at the predicted tick (SCRAP_PLAYAHEAD=0: nothing; the players, the default,
  * and the ships of no player near it (the fights); =players: only the players; =all: the characters near it too,
@@ -133,14 +131,12 @@ static struct {
 	int aheadAlso;						/* and the WATCH_AT_ of Watch_ProxiesAt */
 	double botNear;						/* s the bot aimed at its target from close by (the weapon turns) */
 	double botStart;					/* local time the own entity of now came */
-	uint32_t hintFor;					/* the own entity (made) whose hint showed */
 	uint32_t flowMade;					/* a boarding started for the eye with own entity made, 0 none */
 	double flowAt;						/* local time it started */
 	byte flowPark;						/* the flow is a parking (Play_ParkFlow), handed over by the server's path */
 	uint16_t lastButtons;				/* of the input of the tick before */
 	uint16_t testPress;					/* buttons of the test verb press, held testTicks ticks */
 	int testTicks;
-	byte hints[2];						/* hints shown on foot, in a ship */
 	/* (stage 3.5) the rollback state of each tick as the server sends it, its moves outside the step */
 	NetRepOwn own[NETREP_PRED];
 	uint8_t moved;
@@ -846,7 +842,7 @@ static void Play_Bot(double now) {
 		return;
 	}
 	if (play.bot == PLAY_BOT_USE) {
-		play.acc.buttons = play.kind == NETREP_CHAR && t > 10.0 && fmod(t, 3.0) < 0.2 ? NETREP_IN_ACT3 | NETREP_IN_SWITCH : 0;
+		play.acc.buttons = play.kind == NETREP_CHAR && t > 10.0 && fmod(t, 3.0) < 0.2 ? NETREP_IN_ACT3 : 0;
 		return;
 	}
 	if (play.kind == NETREP_CHAR) {
@@ -857,18 +853,14 @@ static void Play_Bot(double now) {
 			return;
 		}
 		cEntity *ship = Play_BotNearest(e, NETREP_SHIP, 0, 1);
-		/* no free ship near after a while: the switch calls one (the sandbox) */
-		if ((!ship || t > 20.0) && fmod(t, 2.0) < 0.2) {
-			play.acc.buttons = NETREP_IN_ACT3 | NETREP_IN_SWITCH;
-			return;
-		}
 		if (ship) {
 			float dx = ship->pos.x - e->pos.x, dz = ship->pos.z - e->pos.z;
 			float dyaw = remainderf(atan2f(-dx, -dz) - WChar(e)->view.y, M_2PI_F);
 			play.acc.rot[0] = dyaw > 0.5f ? 1.0f : dyaw < -0.5f ? -1.0f : dyaw * 2.0f;
 			play.acc.move[0] = fabsf(dyaw) < 0.6f ? 1.0f : 0.2f;
+			/* the use with the arrow on it boards it (single player's Sputnik.UseShip) */
 			if (dx * dx + dz * dz < PLAY_BOARD_RADIUS * PLAY_BOARD_RADIUS * 0.5f && fmod(t, 2.0) < 0.2) {
-				play.acc.buttons = NETREP_IN_ACT3 | NETREP_IN_SWITCH;
+				play.acc.buttons = NETREP_IN_ACT3;
 			}
 		}
 		return;
@@ -879,12 +871,10 @@ static void Play_Bot(double now) {
 		play.acc.move[0] = Veh(e)->speed > 300.0f ? -1.0f : 0.0f;
 		return;
 	}
-	/* after a while in the ship: slow down and get out (not while it tries all weapons, nor in the PvP modes) */
+	/* after a while in the ship: slow down (over a parking box single player's parking takes it; not while it tries
+	 * all weapons, nor in the PvP modes) */
 	if (t > 45.0 && !play.botCycle && !Arena_ClientOn()) {
 		play.acc.move[0] = Veh(e)->speed > 500.0f ? -1.0f : 0.0f;
-		if (Veh(e)->speed < PLAY_LEAVE_SPEED * 0.8f && fmod(t, 2.0) < 0.2) {
-			play.acc.buttons = NETREP_IN_SWITCH;
-		}
 		return;
 	}
 	/* in the ship: fly up and around, turn to the nearest other player (SCRAP_PLAYBOT=npc: ship of no player) and
@@ -1014,31 +1004,8 @@ void Play_PreFrame(double now, double rtt, double rttVar, float loss) {
 	}
 }
 
-/* the hint of the switch key in the game's style (a language format with the key bound to it, on the message line):
- * on foot how to get into a ship, in a ship how to leave it; the first PLAY_HINTS times of each, not in the PvP
- * modes, where the key is the mode's help */
-static void Play_Hint(void) {
-	char text[256];
-	nativeVal_t v;
-	byte ship = play.kind == NETREP_SHIP;
-
-	play.hintFor = play.made;
-	if (g_HeadlessPlay || play.bot || Watch_ArenaWorld() || play.hints[ship] >= PLAY_HINTS) {
-		return;
-	}
-	play.hints[ship]++;
-	const char *key = Input_GetDefinedEntry(0, ship ? "Racer" : "Walk", "MissionInfo", "Kb", 0);
-	Texts_Format(text, sizeof(text), ship ? "MP_HintLeave" : "MP_HintBoard", key ? key : "?");
-	Native_SetStr(&v, text);
-	Mode_MsgText(&v, Mode_Time() + PLAY_HINT_SECS);
-	Native_Free(&v);
-}
-
 void Play_PostFrame(float dt) {
 	(void)dt;
-	if (play.e && play.started && play.hintFor != play.made) {
-		Play_Hint();
-	}
 	Faction_ClientFrame();
 	Coop_ClientFrame();
 	Arena_ClientFrame();
@@ -1288,12 +1255,6 @@ static void Play_Pct(const float *v, uint32_t n, float *out) {
 	out[1] = n ? tmp[n * 95 / 100] : 0.0f;
 	out[2] = n ? tmp[n * 99 / 100] : 0.0f;
 	out[3] = n ? tmp[n - 1] : 0.0f;
-}
-
-void Play_Switch(void) {
-	if (play.e) {
-		play.acc.buttons |= NETREP_IN_SWITCH;
-	}
 }
 
 uint32_t Play_Corrections(void) {

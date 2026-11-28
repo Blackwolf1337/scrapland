@@ -23,6 +23,7 @@
 #include "scrap/initsteps.h"
 #include "scrap/inputtape.h"
 #include "scrap/instance.h"
+#include "scrap/itementity.h"
 #include "scrap/model.h"
 #include "scrap/node3d.h"
 #include "scrap/netaudit.h"
@@ -55,6 +56,7 @@
 #define REP_NAME 64
 #define REP_REWIND_MAX 0.5					/* s of the client's view a shot counts at most (the status line) */
 #define REP_PARK_HEIGHT 1500.0f			/* units above the floor a ship left by its player is parked at most */
+#define REP_PARK_ABOVE 150.0f			/* test: units above a parking box the test switch puts a ship to park */
 #define REP_SPAWNS 32					/* spawn points of a level kept */
 #define REP_SPAWN_CROWD 2500.0f			/* units around a spawn point its players are counted in */
 #define REP_SPOT_STEP 350.0f			/* units between the places tried around a spawn point */
@@ -66,8 +68,7 @@
 #define REP_TOUCHED 3					/* rollback states that carry a collision with another ship: its own and two after
 										 * (the push of the contact goes on while the ships come apart) */
 #define REP_SPAWN_CHECK (4 * NETREP_TICK_HZ)
-#define REP_OWN_NEAR 3000.0f			/* test: units to an own parked ship the test switch boards */
-#define REP_CALL_DROP 3000.0f			/* and below the place of a called ship */
+#define REP_CALL_DROP 3000.0f			/* units below the place of a faction's called ship */
 #define REP_INTEREST 100000.0f			/* units of a client's interest: what single player keeps around the camera
 										   (TrafficRemovalDist, MaxDistReposAI) */
 #define REP_CHAR_CLEAR 120.0f			/* units a character's place keeps from walls and others */
@@ -92,14 +93,12 @@ typedef struct RepPlayer {
 	uint16_t buttons;				/* of the input of the last tick */
 	uint64_t lost;					/* the tick its entity went missing, 0 */
 	uint32_t shots, hits, boards, leaves, spawns, calls, deaths;
-	cEntity *ships[PLAY_SHIPS_MAX];	/* the ships it called and still owns, oldest first (compared, read while
-									   World_FindEntity(shipNames) is them) */
-	char shipNames[PLAY_SHIPS_MAX][REP_NAME];
-	int nships;
+	cEntity *called;				/* the faction ship it called last (compared, read while World_FindEntity(calledName)
+									   is it) */
+	char calledName[REP_NAME];
 	int lives;						/* lives left (-lives), 0 with infinite lives */
-	int rebuild;					/* the price of its own ship that died: the next call costs it (-rebuild) */
 	byte dead;						/* died, no new character yet (the player message says so) */
-	byte wreckGoes;					/* coop: the ship of the scripts it died in goes with its death (Rep_DropOwn) */
+	byte wreckGoes;					/* coop: a ship it died in that is not its own goes with its death (Rep_DropOwn) */
 	byte dealDead;					/* its ship died in a super deal's session: the deal gives it back (Rep_PreFrame) */
 	cEntity *corpse;				/* its dead character (compared, read while World_FindEntity(corpseName) is it) */
 	char corpseName[REP_NAME];
@@ -152,29 +151,19 @@ static struct {
 
 /* the sandbox options of the command line (Rep_ParseParam) */
 static struct {
-	int ships;						/* -ships: called ships a player owns at most */
 	int respawnTicks;				/* -respawn: s from a death to the new character */
 	int lives;						/* -lives: 0 infinite */
-	byte rebuild;					/* -rebuild: a player pays for its own ship that died with its next call */
 	int spawn;						/* -spawn: all at that spawn point, -1 spread */
-} sand = { 1, PLAY_RESPAWN_SECS * NETREP_TICK_HZ, 0, 0, -1 };
+} sand = { PLAY_RESPAWN_SECS * NETREP_TICK_HZ, 0, -1 };
 
 byte Rep_ParseParam(const char *param, const char *ext) {
 	int n = crt_atoi(ext);
-	if (!crt_stricmp("ships", param)) {
-		sand.ships = n < 1 ? 1 : n > PLAY_SHIPS_MAX ? PLAY_SHIPS_MAX : n;
-		return 1;
-	}
 	if (!crt_stricmp("respawn", param)) {
 		sand.respawnTicks = (n < 1 ? 1 : n > 60 ? 60 : n) * NETREP_TICK_HZ;
 		return 1;
 	}
 	if (!crt_stricmp("lives", param)) {
 		sand.lives = n < 0 ? 0 : n;
-		return 1;
-	}
-	if (!crt_stricmp("rebuild", param)) {
-		sand.rebuild = n != 0;
 		return 1;
 	}
 	if (!crt_stricmp("spawn", param)) {
@@ -449,9 +438,9 @@ static cEntity *Rep_OwnNew(int i, cEntity *e, const vec3_t *p) {
 	Obj(e)->netStep = 1;
 	Rep_DropCorpse(pl);
 	Rep_SetOwn(pl, e);
-	/* a switch held from before (the menu's click that started the world, the fire of a death) is no press for the
-	 * new character: only a press after a release */
-	pl->buttons = NETREP_IN_SWITCH | NETREP_IN_ACT3;
+	/* a use held from before (the menu's click that started the world, the fire of a death) is no press for the new
+	 * character: only a press after a release */
+	pl->buttons = NETREP_IN_ACT3;
 	pl->lost = 0;
 	pl->dead = 0;
 	pl->spawnTick = rep.tick;
@@ -461,112 +450,21 @@ static cEntity *Rep_OwnNew(int i, cEntity *e, const vec3_t *p) {
 	return e;
 }
 
-/* the k-th ship player i owns while it is in the world, NULL */
-static cEntity *Rep_OwnedShip(const RepPlayer *pl, int k) {
-	cEntity *e = World_FindEntity(pl->shipNames[k]);
-	return e && e == pl->ships[k] && !e->deadNode.target ? e : NULL;
+/* the faction ship player i called last while it is in the world, NULL */
+static cEntity *Rep_Called(const RepPlayer *pl) {
+	cEntity *e = pl->called ? World_FindEntity(pl->calledName) : NULL;
+	return e && e == pl->called && !e->deadNode.target ? e : NULL;
 }
 
-/* the player that owns the ship (one it called), -1 */
-static int Rep_ShipOwner(const cEntity *v) {
-	for (int i = 0; i < PLAYERS_MAX; i++) {
-		const RepPlayer *pl = &rep.pl[i];
-		for (int k = 0; pl->used && k < pl->nships; k++) {
-			if (pl->ships[k] == v && Rep_OwnedShip(pl, k) == v) {
-				return i;
-			}
-		}
-	}
-	return -1;
-}
-
-/* the k-th ship off the player's list; the newest left is its own ship of the scripts (Parking.PlayerShip) */
-static void Rep_Disown(int i, int k) {
+/* the faction's ship ability of a free roam member on foot (character ch, include/scrap/faction.h): its rank's ship
+ * (Faction_CallShip) on a free place in front of it, else around that; the one it called before goes while no one sits
+ * in it. The member boards it by single player's use of its arrow */
+static cEntity *Rep_FactionShip(int i, cEntity *ch) {
 	RepPlayer *pl = &rep.pl[i];
-	memmove(&pl->ships[k], &pl->ships[k + 1], sizeof(pl->ships[0]) * (size_t)(pl->nships - k - 1));
-	memmove(&pl->shipNames[k], &pl->shipNames[k + 1], sizeof(pl->shipNames[0]) * (size_t)(pl->nships - k - 1));
-	pl->nships--;
-	Players_SetShip(i, pl->nships ? Rep_OwnedShip(pl, pl->nships - 1) : NULL);
-}
-
-/* a parked ship no one sits in that player i may take: no other player owns it */
-static byte Rep_IsParked(cEntity *e, int i) {
-	if (!Entity_IsType(e, TYEN_CAR) || e->deadNode.target || Obj(e)->replica || strncmp(e->name, "Parked", 6) ||
-		cVehicleEntity_GetOwnerSlot(e) != -1 || WLife(e)->life <= 0) {
-		return 0;
-	}
-	int owner = Rep_ShipOwner(e);
-	return owner < 0 || owner == i;
-}
-
-/* the wall and the view radius of a ship swapped for flying or parked (Parking.SetShipRadius) */
-static void Rep_ShipRadius(cEntity *v, byte parked) {
-	double wr, vr;
-	if (Entity_VarF(v, "WRadius", &wr, 0) && Entity_VarF(v, "VRadius", &vr, 0) && (parked ? wr > vr : wr < vr)) {
-		Entity_VarF(v, "WRadius", &vr, 1);
-		Entity_VarF(v, "VRadius", &wr, 1);
-	}
-}
-
-/* the sandbox has no shop yet: a taken ship gets every weapon (slot A of those it lacks) and full ammo */
-static void Rep_Loadout(cEntity *ship) {
-	char list[256];
-	int pos = 0;
-	cWeaponManager *wm = &Veh(ship)->weapons;
-
-	list[0] = 0;
-	for (int w = 0; w < g_pWorld->weapons.count && pos < (int)sizeof(list) - 12; w++) {
-		uint32_t slots = cWeaponManager_GetSlots(wm, w);
-		Str_PrintfQuiet(list + pos, (int)sizeof(list) - pos, "%s%u", w ? "," : "", slots ? slots : 1u);
-		pos += (int)strlen(list + pos);
-	}
-	char *l = list;
-	/* through the entity (the variable journal of the replication v2 sees it) */
-	Entity_VarS(ship, "WeapList", &l, 1);
-	for (int k = 0; k < g_pWorld->ammo.count; k++) {
-		cWeaponManager_SetAmmo(wm, k, TABLE_AT(g_pWorld->ammo, k)->max);
-	}
-}
-
-/* the price of the ship's model (ShipMaker.GetShipPrice), 0 */
-static int Rep_ShipPrice(cEntity *v) {
-	nativeVal_t out, n;
-	int price = 0;
-	char *model = NULL;
-	if (!Entity_VarS(v, "Model", &model, 0) || !model) {
-		model = "";
-	}
-
-	Native_SetNone(&out);
-	Native_SetNone(&n);
-	if (!model[0] || !Mode_Import("ShipMaker") || !PORT_CALL(ShipMaker, GetShipPrice, &out, "s", model) ||
-		!Native_ToInt(&out, &n) || !Native_ArgInt(&n, &price)) {
-		Native_ErrClear();
-		price = 0;
-	}
-	Native_Free(&out);
-	Native_Free(&n);
-	return price;
-}
-
-/* the sandbox: a player on foot with no parked ship near calls one beside it (Parking.CreateParkedShip): it owns it;
- * past the -ships limit its oldest goes (or stays to the player that sits in it, owned no more); the ship of a death
- * is paid first (-rebuild) */
-static cEntity *Rep_CallShip(int i, cEntity *ch, byte side) {
-	RepPlayer *pl = &rep.pl[i];
-	nativeVal_t c[3], pos, ang, out;
-	cEntity *ship = NULL;
-	vec3_t at, p;
-
-	/* the money is the current player's (Rep_PreFrame enters its context); the coop story calls no ship indoors */
-	if ((pl->rebuild > 0 && *Players_CurMoney() < pl->rebuild) || Coop_NoShipCall()) {
-		return NULL;
-	}
+	vec3_t p;
 	float yaw = WChar(ch)->view.y;
-	/* in front of the character (yaw 0 looks to -z), or to its right (out of the arrow's way), else a free place
-	 * around that */
-	float a = side ? yaw - (float)M_PI_2 : yaw;
-	at = (vec3_t){ ch->pos.x - sinf(a) * 900.0f, ch->pos.y, ch->pos.z - cosf(a) * 900.0f };
+	/* in front of the character (yaw 0 looks to -z) */
+	vec3_t at = { ch->pos.x - sinf(yaw) * 900.0f, ch->pos.y, ch->pos.z - cosf(yaw) * 900.0f };
 	int k = 0;
 	while (k < REP_SPOT_TRIES && !Rep_Spot(&at, k, REP_CALL_DROP, REP_SHIP_CLEAR, 600.0f, ch, &p)) {
 		k++;
@@ -574,147 +472,91 @@ static cEntity *Rep_CallShip(int i, cEntity *ch, byte side) {
 	if (k == REP_SPOT_TRIES) {
 		return NULL;
 	}
-	while (pl->nships >= sand.ships) {
-		cEntity *old = Rep_OwnedShip(pl, 0);
-		if (old && Rep_IsParked(old, i)) {
-			cEntity_Del(old);
-		}
-		Rep_Disown(i, 0);
+	cEntity *ship = Faction_CallShip(i, &p, yaw);
+	if (!ship) {
+		return NULL;
 	}
-	/* the player's own ship when it has one (include/scrap/travel.h; the coop story's: the party's hangar ship, as
-	 * single player's own ship), else a standard one */
-	if ((ship = Faction_CallShip(i, &p, yaw)) == NULL && (Coop_On() ? (ship = Coop_HangarShip(&p, yaw)) == NULL :
-		(ship = Travel_OwnShip(i, &p, yaw)) == NULL)) {
-		Native_SetFloat(&c[0], p.x);
-		Native_SetFloat(&c[1], p.y);
-		Native_SetFloat(&c[2], p.z);
-		Mode_Tuple3(&pos, &c[0], &c[1], &c[2]);
-		Native_SetFloat(&ang, yaw);
-		Native_SetNone(&out);
-		if (PORT_CALL(Parking, CreateParkedShip, &out, "vv", &pos, &ang) && out.type == NV_ENT) {
-			ship = Native_Ent(&out);
-		} else {
-			Native_ErrPrint();
-		}
-		Native_Free(&out);
-		Native_Free(&pos);
+	cEntity *old = Rep_Called(pl);
+	if (old && cVehicleEntity_GetOwnerSlot(old) == -1) {
+		cEntity_Del(old);
 	}
-	if (ship) {
-		pl->calls++;
-		if (pl->rebuild > 0) {
-			*Players_CurMoney() -= pl->rebuild;
-			Con_Printf("instance: player %d paid %d for its ship\n", i, pl->rebuild);
-			pl->rebuild = 0;
-		}
-		pl->ships[pl->nships] = ship;
-		Str_Copy(pl->shipNames[pl->nships], ship->name, REP_NAME);
-		pl->nships++;
-		Players_SetShip(i, ship);
-		Con_Printf("instance: player %d called %s\n", i, ship->name);
-	}
-	return ship && Rep_IsParked(ship, i) ? ship : NULL;
+	pl->called = ship;
+	Str_Copy(pl->calledName, ship->name, REP_NAME);
+	pl->calls++;
+	Players_SetShip(i, ship);
+	Con_Printf("instance: player %d called %s\n", i, ship->name);
+	return ship;
 }
 
-/* test: the own ship of player i on foot (character e): a parked one it owns near it with half its life at least, else
- * a called one (the coop story's: the party's hangar ship), else NULL (the nearest parked one) */
-static cEntity *Rep_TestOwnShip(int i, cEntity *e) {
-	cEntity *low = NULL;
-	for (int k = 0; k < rep.pl[i].nships; k++) {
-		cEntity *s = Rep_OwnedShip(&rep.pl[i], k);
-		float dx = s ? s->pos.x - e->pos.x : 0.0f, dz = s ? s->pos.z - e->pos.z : 0.0f;
-		int most = 0;
-		if (!s || !Rep_IsParked(s, i) || dx * dx + dz * dz >= REP_OWN_NEAR * REP_OWN_NEAR) {
+/* test (the switch): a parked ship player i may board by single player's use of its arrow (Sputnik.UseShip): no one
+ * in it, alive, not another player's own ship */
+static byte Rep_Boardable(int i, cEntity *v) {
+	if (!Entity_IsType(v, TYEN_CAR) || !v->active || v->deadNode.target || Obj(v)->replica || cVehicleEntity_GetOwnerSlot(v) != -1 ||
+		WLife(v)->life <= 0 || !WLife(v)->arrow.canUse || strcmp(cPy_Function_Name(&WLife(v)->arrow.onUse), "UseShip")) {
+		return 0;
+	}
+	int was = Players_Enter(i);
+	byte other = Players_OthersOwn(v->name);
+	Players_Leave(was);
+	return !other;
+}
+
+/* test: the ship the test switch boards for player i on foot (character e): its own ship (Parking.PlayerShip, the
+ * hangar's) while healthy, as single player flies its own, else the nearest healthy parked one, else the nearest one
+ * at all; NULL */
+static cEntity *Rep_TestBoardShip(int i, cEntity *e) {
+	cEntity *best[2] = { NULL, NULL };
+	float bestD[2] = { 0.0f, 0.0f };
+	cEntity *own = Players_Ship(i);
+	for (cEntity *v = cWorld_GetFirstEntity(g_pWorld); v; v = cEntity_Next(v)) {
+		if (!Rep_Boardable(i, v)) {
 			continue;
 		}
-		if (!(Entity_VarI(s, "MaxLife", &most, 0) && WLife(s)->life * 2.0f < (float)most)) {
-			return s;
+		int most = 0;
+		byte low = Entity_VarI(v, "MaxLife", &most, 0) && WLife(v)->life * 2.0f < (float)most;
+		float dx = v->pos.x - e->pos.x, dy = v->pos.y - e->pos.y, dz = v->pos.z - e->pos.z;
+		float d = dx * dx + dy * dy + dz * dz;
+		if (!best[low] || d < bestD[low]) {
+			best[low] = v;
+			bestD[low] = d;
 		}
-		low = s;
 	}
-	/* (the one low on life when no ship can be called here: it stayed on foot) */
-	cEntity *called = Rep_CallShip(i, e, 0);
-	return called ? called : low;
+	if (own && Rep_Boardable(i, own)) {
+		int most = 0;
+		if (!(Entity_VarI(own, "MaxLife", &most, 0) && WLife(own)->life * 2.0f < (float)most)) {
+			return own;
+		}
+	}
+	return best[0] ? best[0] : best[1];
 }
 
-/* the switch: into want (else the nearest parked ship, a new one when none is near), out of the ship */
-static void Rep_SwitchTo(int i, cEntity *e, cEntity *want) {
-	RepPlayer *pl = &rep.pl[i];
-	char name[REP_NAME];
-
-	if (NetPl_Kind(e) == NETREP_CHAR) {
-		cEntity *best = want;
-		float bestD = PLAY_BOARD_RADIUS * PLAY_BOARD_RADIUS;
-		for (cEntity *v = want ? NULL : cWorld_GetFirstEntity(g_pWorld); v; v = cEntity_Next(v)) {
-			if (!Rep_IsParked(v, i)) {
-				continue;
-			}
-			float dx = v->pos.x - e->pos.x, dy = v->pos.y - e->pos.y, dz = v->pos.z - e->pos.z;
-			float d = dx * dx + dy * dy + dz * dz;
-			if (d < bestD) {
-				bestD = d;
-				best = v;
-			}
+/* test: the parking box nearest to ship v that no ship stands on and that is not waiting for its respawn (the box of
+ * the place a ship left lately), NULL; only a box of a parking of the level (ParkParking_*, the DM_Parking dummies: a
+ * box the boarding left where the ship stood may lie out of the parking zones, Parking.isValidToPark) and of single
+ * player's parking (Parking.OnPark: the junkyard's box takes the player to the junkyard) */
+static cEntity *Rep_TestBox(cEntity *v) {
+	cEntity *best = NULL;
+	float bestD = 0.0f;
+	for (cEntity *b = cWorld_GetFirstEntity(g_pWorld); b; b = cEntity_Next(b)) {
+		char *list = NULL;
+		if (!Entity_IsType(b, "item") || b->deadNode.target || !b->active || !Entity_VarS(b, "EntityList", &list, 0) ||
+			!list || strcmp(list, "ParkingBox") || strncmp(b->name, "ParkParking", 11) || ((cItemEntity *)b)->respawn > 0.0f ||
+			strcmp(cPy_Function_Name(&((cItemEntity *)b)->onTake), "OnPark")) {
+			continue;
 		}
-		if (!best && !(best = Rep_CallShip(i, e, 0))) {
-			return;
+		byte taken = 0;
+		for (cEntity *o = cWorld_GetFirstEntity(g_pWorld); o && !taken; o = cEntity_Next(o)) {
+			float ox = o->pos.x - b->pos.x, oz = o->pos.z - b->pos.z;
+			taken = o != v && Entity_IsType(o, TYEN_CAR) && !o->deadNode.target && ox * ox + oz * oz < 600.0f * 600.0f;
 		}
-		Str_Copy(name, best->name, sizeof(name));
-		Rep_SetVarS(best, "MPil0", Faction_Pilot(i));
-		PORT_CALL(ShipMaker, SetUpChars, NULL, "s", name);
-		int zero = 0;
-		Entity_VarI(best, "ArrowCanUse", &zero, 1);
-		Rep_SetVarS(best, "UseFunc", "");
-		Rep_SetVarS(best, "TgType", "Green");
-		Rep_ShipRadius(best, 0);
-		/* the parked ship is held at its place by a move that ended (Parking.SetShipAsParked): off */
-		double off = 0.0;
-		Entity_VarF(best, "MoveTime", &off, 1);
-		/* it starts from rest, as the client's new copy of it does */
-		cVehicleEntity *v = Veh(best);
-		v->thrust = v->turnSpeedX = v->turnSpeedY = v->roll = v->speed = v->boost = v->pushTime = 0.0f;
-		Obj(best)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
-		Obj(best)->rotVel = (vec3_t){ 0.0f, 0.0f, 0.0f };
-		Rep_Loadout(best);
-		Rep_SetSlot(best, PLAYERS_NET_SLOT + i);
-		Entity_SetActive(best, 1);
-		Obj(best)->netStep = 1;
-		cEntity_Del(e);
-		Rep_SetOwn(pl, best);
-		Travel_Boarded(i, best);
-		NetRepInBuf_Restart(&pl->in);
-		pl->told = -2;
-		pl->boards++;
-		Con_Printf("instance: player %d into %s\n", i, name);
-		Coop_Boarded(i, best);
-		return;
+		float dx = b->pos.x - v->pos.x, dy = b->pos.y - v->pos.y, dz = b->pos.z - v->pos.z;
+		float d = dx * dx + dy * dy + dz * dz;
+		if (!taken && (!best || d < bestD)) {
+			best = b;
+			bestD = d;
+		}
 	}
-	/* the speed of its velocity: the ship's own speed is set by its collision step, which a ship the test line goto
-	 * stopped does not run while it stands (a stale 9545 kept the coop auto player in its ship) */
-	const vec3_t *v = &Obj(e)->vel;
-	if (NetPl_Kind(e) != NETREP_SHIP ||
-		v->x * v->x + v->y * v->y + v->z * v->z > PLAY_LEAVE_SPEED * PLAY_LEAVE_SPEED) {
-		return;
-	}
-	/* out to the right of the ship, on the floor below it; the ship stays parked */
-	float yaw = Obj(e)->ang.y;
-	vec3_t p = { e->pos.x + cosf(yaw) * 600.0f, e->pos.y + 200.0f, e->pos.z - sinf(yaw) * 600.0f };
-	vec3_t down = { p.x, p.y - 100000.0f, p.z }, floor;
-	if (Engine_TestLine(&p, &down, &floor, NULL)) {
-		p.y = floor.y + 150.0f;
-	}
-	vec3_t zero = { 0.0f, 0.0f, 0.0f };
-	Str_Copy(name, e->name, sizeof(name));
-	Obj(e)->netStep = 0;
-	Rep_SetSlot(e, -1);
-	Obj_SetVel(e, &zero);
-	PORT_CALL(Parking, SetShipAsParked, NULL, "s", name);
-	Native_ErrPrint();
-	Rep_SpawnChar(i, &p, yaw);
-	NetRepInBuf_Restart(&pl->in);
-	pl->told = -2;
-	pl->leaves++;
-	Con_Printf("instance: player %d out of %s\n", i, name);
-	Coop_Boarded(i, NULL);
+	return best;
 }
 
 /* the ship stands near enough above the floor for a parking box under it (Parking.SetShipAsParked) */
@@ -756,21 +598,9 @@ static void Rep_DropOwn(int i) {
 	Players_Leave(was);
 }
 
-/* e is the coop party's own ship (the world's Parking.PlayerShip, made from the party's hangar at the level's start) */
-static byte Rep_PartyShip(const cEntity *e) {
-	nativeVal_t v;
-	Native_SetNone(&v);
-	int was = Players_Enter(PLAYERS_NONE);
-	byte is = Mode_ModGet("Parking", "PlayerShip", &v) && v.type == NV_ENT && Native_Ent(&v) == e;
-	Players_Leave(was);
-	Native_Free(&v);
-	Native_ErrClear();
-	return is;
-}
-
-/* the game's cost of a death (MissionsFuncs.SinglePlayerDeath and Vehicles.OnDeath of single player): the alarm
- * off, a life less (-lives; at none left the player starts again: single player's jail is another level), its own
- * ship lost (-rebuild: the next call costs its price) */
+/* the game's cost of a death (MissionsFuncs.SinglePlayerDeath of single player): the alarm off, a life less (-lives;
+ * at none left the player starts again: single player's jail is another level); the loss of its own ship is single
+ * player's Vehicles.OnDeath */
 static void Rep_Death(int i, cEntity *e) {
 	RepPlayer *pl = &rep.pl[i];
 
@@ -780,13 +610,10 @@ static void Rep_Death(int i, cEntity *e) {
 	Alarm_Set(Players_CurAlarm(), 0.0f);
 	Faction_Died(i);
 	Arena_Died(i, e);
-	if (sand.rebuild && NetPl_Kind(e) == NETREP_SHIP && Rep_ShipOwner(e) == i) {
-		pl->rebuild = Rep_ShipPrice(e);
-	}
-	/* single player's flows: SinglePlayerDeath's life less of the player's GDB (Player.NumLives, a PLAYER save
+	/* a free world: SinglePlayerDeath's life less of the player's GDB (Player.NumLives, a PLAYER save
 	 * variable) unless its lives are infinite; none left: single player's jail of the Police level (a coordinator's
 	 * world), else the next character here */
-	if (Rep_SpFlows() && SaveVar_Get("Player.InfiniteLives") && !strcmp(SaveVar_Get("Player.InfiniteLives"), "0")) {
+	if (Rep_FreeWorld() && SaveVar_Get("Player.InfiniteLives") && !strcmp(SaveVar_Get("Player.InfiniteLives"), "0")) {
 		char v[16];
 		const char *n = SaveVar_Get("Player.NumLives");
 		int lives = (n ? crt_atoi(n) : 0) - 1;
@@ -800,22 +627,23 @@ static void Rep_Death(int i, cEntity *e) {
 	if (sand.lives && --pl->lives <= 0) {
 		pl->lives = sand.lives;
 		*Players_CurMoney() = Instance_StartMoney();
-		pl->rebuild = 0;
 		Con_Printf("instance: player %d has no lives left: starts again\n", i);
 	}
 	/* the last attacker (cVehicleAttack.hitBy) for the logs of the tests */
 	const cEntity *by = Entity_IsType(e, TYEN_WITH_LIFE) ? WLife(e)->attack.hitBy.target : NULL;
-	Con_Printf("instance: player %d died in %s (%d lives left, ship cost %d), hit last by %s\n", i, e->name,
-		sand.lives ? pl->lives : -1, pl->rebuild, by && by->name ? by->name : "-");
-	/* coop: a ship of the scripts it died in (not one it called: StealMayorShip's mayor's ship) goes, as single player's
-	 * death loads the level again; the mission makes its ship again where it looks for it gone */
-	pl->wreckGoes = Coop_On() && NetPl_Kind(e) == NETREP_SHIP && Rep_ShipOwner(e) < 0 && !Rep_PartyShip(e);
-	/* the coop story's own ship that died is the member's no more (Parking.PlayerShip would name a gone entity: the
-	 * parking's scripts fail on it; single player's death loads the level again) */
-	for (int k = 0; Coop_On() && k < pl->nships; k++) {
-		if (pl->ships[k] == e) {
-			Rep_Disown(i, k);
-			break;
+	Con_Printf("instance: player %d died in %s (%d lives left), hit last by %s\n", i, e->name,
+		sand.lives ? pl->lives : -1, by && by->name ? by->name : "-");
+	/* coop: a ship it died in that is not its own (a parked one it took, StealMayorShip's mayor's ship) goes, as single
+	 * player's death loads the level again; the mission makes its ship again where it looks for it gone */
+	pl->wreckGoes = Coop_On() && NetPl_Kind(e) == NETREP_SHIP && e != Players_Ship(i);
+	/* coop: its own ship it died in is its own no more (Parking.PlayerShip would name the wreck, which the game deletes:
+	 * the boarding and the next own ship read it); its next one comes with its new character (single player's death
+	 * loads the level again) */
+	if (Coop_On() && e == Players_Ship(i)) {
+		nativeVal_t none;
+		Native_SetNone(&none);
+		if (!Mode_SetModVar("Parking", "PlayerShip", &none)) {
+			Native_ErrPrint();
 		}
 	}
 	Coop_Died(i, e);
@@ -835,21 +663,11 @@ byte Rep_PlayerDead(int i) {
 	return i >= 0 && i < PLAYERS_MAX && rep.pl[i].dead;
 }
 
-/* the use button of a character at a door (an elevator, a metro station, a teleporter): the game's use of its arrow
- * runs (the step of the input) in place of the switch into a ship */
-static byte Rep_UsesDoor(cEntity *e) {
-	if (NetPl_Kind(e) != NETREP_CHAR) {
-		return 0;
-	}
-	cEntity *t = WChar_Victim(e);
-	if (!t || !Entity_IsType(t, TYEN_WITH_LIFE) || !WLife(t)->arrow.canUse) {
-		return 0;
-	}
-	const char *f = cPy_Function_Name(&WLife(t)->arrow.onUse);
-	return !strcmp(f, "UseElevator") || !strcmp(f, "OnUse") || Coop_UseAny(t);
+byte Rep_SpFlows(void) {
+	return g_Instance && !Arena_On();
 }
 
-byte Rep_SpFlows(void) {
+byte Rep_FreeWorld(void) {
 	return g_Instance && !Coop_On() && !Arena_On();
 }
 
@@ -912,12 +730,12 @@ static int Rep_Join(int conn) {
 		Travel_Joined(i);
 		Coop_Joined(i);
 		Pres_Joined(i);
-		/* single player's own ship and Sputnik at the parking */
+		/* single player's own ship and Sputnik at the parking (a coop member's of the party's hangar) */
 		if (Rep_SpFlows()) {
 			if (Sputniks_Outdoor() && NetPl_Kind(Rep_Own(pl)) == NETREP_CHAR) {
 				Rep_SpShip(i);
 			}
-			if (conn >= 0) {
+			if (conn >= 0 && Rep_FreeWorld()) {
 				Rep_SpChallenge(i);
 			}
 		}
@@ -986,62 +804,85 @@ static void Rep_Leave(int i) {
 	if (Rep_SpFlows()) {
 		Rep_SpLeave(i);
 	}
-	/* its called ships stay in the world, owned by no one; in the sandbox and freeroam its parked own ship goes with
-	 * it (its next level gives it the ship again: Rep_Join) */
-	while (pl->nships) {
-		cEntity *v = Rep_OwnedShip(pl, 0);
-		if (v && Places_On() && Rep_IsParked(v, i)) {
-			cEntity_Del(v);
-		}
-		Rep_Disown(i, 0);
+	/* the faction ship it called goes with it while no one sits in it */
+	cEntity *called = Rep_Called(pl);
+	if (called && cVehicleEntity_GetOwnerSlot(called) == -1) {
+		cEntity_Del(called);
 	}
+	pl->called = NULL;
 	Players_Part(i);
 	pl->used = 0;
 	rep.players--;
 }
 
-void Rep_TestSwitch(int i, byte call) {
+byte Rep_TestBoxFree(cEntity *ship) {
+	return ship && Rep_TestBox(ship) != NULL;
+}
+
+/* test: player i's entity e is in a flow of single player (hidden: Sputnik sucks the own ship in before a boarding;
+ * a move of the scripts carries it) or a scene of the coop story plays (its camera is the world's, a boarding's camera
+ * path would end on it): the test switch waits */
+static byte Rep_TestBusy(int i, cEntity *e) {
+	if (!e->active || cObjMove_Runs(&Obj(e)->move) || Coop_SceneHolds()) {
+		Con_Printf("instance: switch: player %d is in a flow\n", i);
+		return 1;
+	}
+	return 0;
+}
+
+void Rep_TestBoard(int i, cEntity *ship) {
 	cEntity *e = i >= 0 && i < PLAYERS_MAX && rep.pl[i].used ? Rep_Own(&rep.pl[i]) : NULL;
-	if (!e) {
+	if (!e || Rep_TestBusy(i, e)) {
+		return;
+	}
+	float yaw = Obj(ship)->ang.y + (float)M_PI_2, r = WLife(ship)->prim.radius + 250.0f;
+	Travel_TestGoto(i, ship->name, -sinf(yaw) * r, -cosf(yaw) * r);
+	Travel_TestUse(i, ship->name, "UseShip");
+}
+
+void Rep_TestSwitch(int i) {
+	cEntity *e = i >= 0 && i < PLAYERS_MAX && rep.pl[i].used ? Rep_Own(&rep.pl[i]) : NULL;
+	if (!e || !NetPl_Kind(e)) {
 		Con_Printf("instance: no player %d\n", i);
 		return;
 	}
-	int was = Players_Enter(i);
-	if (call == 2 && NetPl_Kind(e) == NETREP_CHAR) {
-		Rep_SwitchTo(i, e, Rep_TestOwnShip(i, e));
-	} else if (call != 1) {
-		Rep_SwitchTo(i, e, NULL);
-	} else if (NetPl_Kind(e) == NETREP_CHAR) {
-		Rep_CallShip(i, e, 0);
+	if (Rep_TestBusy(i, e)) {
+		return;
 	}
-	Players_Leave(was);
+	if (NetPl_Kind(e) == NETREP_CHAR) {
+		/* next to the ship, facing it, and the use of its arrow (Sputnik.UseShip in the player's context) */
+		cEntity *ship = Rep_TestBoardShip(i, e);
+		if (!ship) {
+			Con_Printf("instance: switch: no parked ship for player %d\n", i);
+			return;
+		}
+		Rep_TestBoard(i, ship);
+		return;
+	}
+	/* over the nearest free parking box, at rest: single player's parking (the box's OnTake, Parking.OnPark) */
+	cEntity *box = Rep_TestBox(e);
+	if (!box) {
+		Con_Printf("instance: switch: no free parking box for player %d\n", i);
+		return;
+	}
+	e->pos = (vec3_t){ box->pos.x, box->pos.y + REP_PARK_ABOVE, box->pos.z };
+	Obj(e)->ang.x = Obj(e)->ang.z = 0.0f;
+	Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
+	Obj(e)->rotVel = (vec3_t){ 0.0f, 0.0f, 0.0f };
+	Veh(e)->speed = Veh(e)->thrust = 0.0f;
+	Rep_Placed(i);
+	Con_Printf("instance: player %d parks %s at %s\n", i, e->name, box->name);
 }
 
-cEntity *Rep_ReplaceShip(int i, cEntity *old) {
-	RepPlayer *pl = i >= 0 && i < PLAYERS_MAX && rep.pl[i].used ? &rep.pl[i] : NULL;
-	int k = 0;
-	while (pl && k < pl->nships && Rep_OwnedShip(pl, k) != old) {
-		k++;
+byte Rep_CallFactionShip(int i) {
+	cEntity *e = i >= 0 && i < PLAYERS_MAX && rep.pl[i].used ? Rep_Own(&rep.pl[i]) : NULL;
+	if (!e || NetPl_Kind(e) != NETREP_CHAR) {
+		return 0;
 	}
-	if (!pl || k == pl->nships || !Rep_IsParked(old, i)) {
-		return NULL;
-	}
-	vec3_t p = old->pos, away = { old->pos.x, old->pos.y - 100000.0f, old->pos.z };
-	float yaw = Obj(old)->ang.y;
-	/* out of the way of the new one's floor first (deleted at the end of the frame) */
-	Entity_SetPos(old, &away);
-	cEntity_Del(old);
-	cEntity *ship = Travel_OwnShip(i, &p, yaw);
-	if (!ship) {
-		Rep_Disown(i, k);
-		return NULL;
-	}
-	pl->ships[k] = ship;
-	Str_Copy(pl->shipNames[k], ship->name, REP_NAME);
-	if (k == pl->nships - 1) {
-		Players_SetShip(i, ship);
-	}
-	return ship;
+	int was = Players_Enter(i);
+	cEntity *ship = Rep_FactionShip(i, e);
+	Players_Leave(was);
+	return ship != NULL;
 }
 
 int Rep_PlayerConn(int i) {
@@ -1200,12 +1041,21 @@ void Rep_PreFrame(uint64_t tick) {
 			continue;		/* between two entities of single player's flows (the parking's camera path) */
 		}
 		if (e && e != pl->own && Coop_Adopts(i, e)) {
-			/* a character the coop story's scripts gave the player (a possession, a conversor) is its own now */
+			/* a character or ship the scripts gave the player (single player's boarding and parking, a possession, a
+			 * conversor) is its own now */
+			int before = pl->own && pl->own == World_FindEntity(pl->ownName) ? NetPl_Kind(pl->own) : 0;
+			if (NetPl_Kind(e) == NETREP_SHIP && before != NETREP_SHIP) {
+				pl->boards++;
+				Con_Printf("instance: player %d into %s\n", i, e->name);
+			} else if (NetPl_Kind(e) == NETREP_CHAR && before == NETREP_SHIP) {
+				pl->leaves++;
+				Con_Printf("instance: player %d out of %s\n", i, pl->ownName);
+			}
 			Rep_DropCorpse(pl);
 			Rep_SetOwn(pl, e);
 			Obj(e)->netStep = 1;
 			NetRepInBuf_Restart(&pl->in);
-			pl->buttons = NETREP_IN_SWITCH | NETREP_IN_ACT3 | NETREP_IN_ACT2;
+			pl->buttons = NETREP_IN_ACT3 | NETREP_IN_ACT2;
 			pl->told = -2;
 		}
 		if (e != pl->own || !e) {
@@ -1250,29 +1100,6 @@ void Rep_PreFrame(uint64_t tick) {
 		Places_Input(i, e, &in);
 		Rep_BoundKeys(i, e, in.buttons, pl->buttons);
 		Rep_InputOptions(e, &in, pl->buttons);
-		/* a character's use as in single player: the ship its arrow is on boards it, a door runs the game's use; the
-		 * switch (the mission info key on foot, in a ship) is the sandbox's: into the nearest parked or a called
-		 * ship, out of the ship */
-		byte use = (in.buttons & NETREP_IN_ACT3) && !(pl->buttons & NETREP_IN_ACT3) && !Arena_On() && !Rep_SpFlows();
-		if (use && NetPl_Kind(e) == NETREP_CHAR && WChar_Victim(e) && Rep_IsParked(WChar_Victim(e), i)) {
-			pl->buttons = in.buttons;
-			Players_Cur()->input = NULL;
-			Rep_SwitchTo(i, e, WChar_Victim(e));
-			continue;
-		}
-		if (use && NetPl_Kind(e) == NETREP_CHAR && Sputniks_Use(i, WChar_Victim(e))) {
-			/* a Sputnik's use is the hangar's (include/scrap/sputniks.h), the character steps as its client's does */
-			in.buttons &= (uint16_t)~NETREP_IN_ACT3;
-		} else if (use && Rep_UsesDoor(e)) {
-			/* a door, a talk: the game's use in the entity's step */
-		} else if ((in.buttons & NETREP_IN_SWITCH) && !(pl->buttons & NETREP_IN_SWITCH) && !Arena_On() &&
-			!Rep_SpFlows()) {
-			pl->buttons = in.buttons;
-			Players_Cur()->input = NULL;
-			/* the coop story's automatic test player boards its own ship, as single player flies its hangar ship */
-			Rep_SwitchTo(i, e, NetPl_Kind(e) == NETREP_CHAR && Coop_TestOwnShip(i) ? Rep_TestOwnShip(i, e) : NULL);
-			continue;
-		}
 		pl->buttons = in.buttons;
 		/* the step runs in the entity's own update, where single player steps its player (Rep_OwnFrame) */
 		pl->stepIn = in;

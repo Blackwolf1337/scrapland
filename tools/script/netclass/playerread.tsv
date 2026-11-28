@@ -66,7 +66,6 @@ Fr_Crimes	NEAREST	acts for a player in its context; in the world's context the p
 Fd_Bribe	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Instance_Line	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Play_OwnStatus	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
-Rep_CallShip	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Rep_Death	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Rep_Hello	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs
 Travel_Joined	NEAREST	acts for a player in its context; in the world's context the player near the entity that runs

@@ -751,12 +751,21 @@ static byte Sc_Started(const nativeVal_t *cls, byte ok) {
 
 /* Play(SceneClass): loads the scene, creates its actors and the scene entity at the dummy DM_Scene_<name>, links
  * the camera, hides the characters (and outdoors the ships), the cinema HUD, no input, no doppler, no music */
+static byte Sc_PlayBody(const nativeVal_t *cls);
 static byte Sc_PlayAll(const nativeVal_t *cls) {
 	/* not in the original: a coop client plays the scenes of its instance only (include/scrap/coop.h), a client
 	 * the scenes its server starts (include/scrap/netscene.h; its own level start must not make them) */
 	if (Net_Side() == NET_CLIENT) {
 		return 1;
 	}
+	/* not in the original: a coop instance links the world's camera from the scene's start on (Coop_SceneCam) */
+	Coop_SceneStart(1);
+	byte ok = Sc_PlayBody(cls);
+	Coop_SceneStart(0);
+	return ok;
+}
+
+static byte Sc_PlayBody(const nativeVal_t *cls) {
 	modeVals_t t = { .n = 0 };
 	nativeVal_t *actors = Mode_V(&t), *list = Mode_V(&t), *actr = Mode_V(&t), *name = Mode_V(&t), *e = Mode_V(&t);
 	nativeVal_t *dm = Mode_V(&t), *dummy = Mode_V(&t), *msg = Mode_V(&t), *pos = Mode_V(&t), *x = Mode_V(&t);

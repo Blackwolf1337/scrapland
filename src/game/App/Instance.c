@@ -534,9 +534,9 @@ void Instance_Line(char *line) {
 	}
 	/* tests: "alarm <player> <level>" sets one player's alarm (include/scrap/players.h), "money <player> <n>" its
 	 * money, "use <player> <entity> [<option>]" makes it use an entity (include/scrap/travel.h), "goto <player>
-	 * <entity> [<dx> <dz>]" puts it next to one (a ship level and standing), "switch <player>" gets it into the
-	 * nearest parked ship or out of its ship, "call <player>" calls a ship beside it, "msg <player> <text>" shows a
-	 * message on its HUD (include/scrap/pres.h) */
+	 * <entity> [<dx> <dz>]" puts it next to one (a ship level and standing), "switch <player>" boards a parked ship
+	 * by single player's use of its arrow or parks its ship on the nearest free box (include/scrap/replicate.h
+	 * Rep_TestSwitch), "msg <player> <text>" shows a message on its HUD (include/scrap/pres.h) */
 	int player, money;
 	float level;
 	char ent[64], opt[64];
@@ -561,8 +561,8 @@ void Instance_Line(char *line) {
 		Travel_TestGoto(player, ent, dx, dz);
 		return;
 	}
-	if (sscanf(line, "switch %d", &player) == 1 || sscanf(line, "call %d", &player) == 1) {
-		Rep_TestSwitch(player, line[0] == 'c');
+	if (sscanf(line, "switch %d", &player) == 1) {
+		Rep_TestSwitch(player);
 		return;
 	}
 	if (sscanf(line, "msg %d %63[^\n]", &player, opt) == 2) {

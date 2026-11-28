@@ -49,6 +49,7 @@ typedef struct CoopState {
 		long base;					/* its number when it became dirty (0 for a new one) */
 	} dirty[COOP_DIRTY];
 	byte inScene;					/* a scene of the scripts plays */
+	byte sceneStarting;				/* Scene.Play of the scripts runs (Coop_SceneStart) */
 	int scenePlayer;				/* the member current when it started */
 	uint32_t serial;				/* scenes started so far */
 	uint32_t endingSerial;			/* the one whose end runs (its callback may start the next) */
@@ -100,7 +101,10 @@ typedef struct CoopState {
 		double shiplessSince;		/* since when it asks for a ship it does not get (0 none) */
 		char entryChar[64];			/* the class it came into the level with (a failed mission's restart gives it back) */
 		double swapAt;				/* when it left a ship low on life for a new one last */
-		const struct cEntity *swapOf;	/* that ship (compared only: the switch again while it is still in it) */
+		double switchAt;			/* when it asked for its last switch (CoopTest.c Cp_Switch) */
+		double ammoFillAt;			/* its last test fill of the ammo (Cp_FightAmmo) */
+		double helperSince;			/* when its fights only began (CoopTest.c Cp_Switch: the pilot comes first) */
+		const struct cEntity *swapOf;	/* that ship (compared only: a change again while it is still in it) */
 		int lifeWeap;				/* the weapon of the watch of the target's life (-1 none) */
 		float lifeMark;				/* the target's life when that watch began */
 		double lifeSince;			/* when */

@@ -14,8 +14,9 @@
  * story's (where it is: Map, Spawn, ComeFrom, PrevMap; Char, AcBatteries, Money, Alarm, GameplayTime): they stay out.
  *
  * "The player" of a mission is the member that triggered it: the use of a mission entity, a scene and its callbacks
- * run in that member's context (include/scrap/players.h), so the items the scripts give to "the player" go to it. In coop every use arrow of an entity (keypads, characters to talk to) runs on the
- * instance, not only the doors (Coop_UseAny).
+ * run in that member's context (include/scrap/players.h), so the items the scripts give to "the player" go to it. Every
+ * use arrow of an entity (keypads, characters to talk to, a parked ship) runs on the instance in the member's step, as
+ * in single player.
  *
  * Mission level changes (SaveGame.QLoad and StartGame on an instance, Coop_QLoad) are travel through the coordinator
  * (include/scrap/travel.h): the current player goes to the level at the spawn of its way point (the save variable
@@ -47,6 +48,14 @@
  * Mission_MeetBoss asks for counts by whichever member does it). Scripts that read a member's slot (UsrControl) see
  * the single player's 0 (Coop_UsrRead: a race's checkpoints count for any member's ship); a character or ship the
  * scripts take from a member (UsrControl -1: a ride, a race's camera travelling) is held and given back to it.
+ *
+ * Ships: the members use single player's own flows (include/scrap/play.h, Rep_SpFlows), each with its own ship of the
+ * party's hangar (Hangar.iHangarShip of the story) and its own Sputnik at the parking nearest to it when it comes into
+ * an outdoor level (Parking.PlayerJoin), boarding a parked ship by the use of its arrow, parking on a box, the hangar
+ * screen of its Sputnik and the ship editor on its client. The story's rules on top: the mission's callbacks of
+ * boarding and leaving run for the party's pilot (Coop_PilotCallbacks, rules.def pilot), a member that dies in its own
+ * ship loses no ship of the party's hangar (single player's death loads the save again), a ship of the scripts it died
+ * in goes with it.
  *
  * A level's start of the missions (MissionsFuncs.Init: an outdoor level's challenge race, the mission arrow) without
  * a member yet has a stand-in player at the spawn of the way point (the mission's travel carries it in the story as
@@ -189,37 +198,35 @@ byte Coop_MissionFailed(void);
 byte Coop_Spawn(int player, vec3_t *pos, float *yaw);
 /* a scene plays here: the characters it hid are no lost players */
 byte Coop_SceneHolds(void);
-/* player i's character is held: a scene plays, the ship editor or the party Sputnik's screen is open on its client (or
- * Sputnik's interface hides it, include/scrap/sputniks.h), or the scripts took the
- * character's control (a ride of the metro or an elevator): it gets no new one */
+/* Scene.Play of the scripts runs (on 1) or ended (0); Coop_SceneCam: a scene starts or plays on a coop instance, so the
+ * camera of view 0 is the world's in every context (a member's own camera linked to the scene at its start stayed
+ * linked to its deleted entity: CHECK !unused0 of a render node) */
+void Coop_SceneStart(byte on);
+byte Coop_SceneCam(void);
+/* player i's character is held: a scene plays or the scripts took the character's control (a ride of the metro or an
+ * elevator): it gets no new one */
 byte Coop_Holds(int i);
-/* the player slot a script gives character e (UsrControl; old: its slot now): on a coop instance a member's
- * character the scripts take (-1) is held for its member, and the scripts' 0..3 is that member's slot again (else
- * the current member's: the single player's player 0); with single player's flows of the players (Rep_SpFlows) the
- * scripts' 0..3 is the acting player's slot */
+/* the player slot a script gives character e (UsrControl; old: its slot now) with single player's flows of the
+ * players (include/scrap/play.h Rep_SpFlows): the scripts' 0..3 is the acting player's slot; on a coop instance a
+ * member's character or ship the scripts take (-1) is held for its member, and the scripts' 0..3 is that member's
+ * slot again (else the current member's: the single player's player 0). The instance steps e from then on while it
+ * is a player's (Rep_OwnFrame) */
 int Coop_UsrSlot(struct cEntity *e, int old, int slot);
-/* the slot the scripts read of a character or ship (UsrControl): on a coop instance (and with Rep_SpFlows) a
- * player's slot is the single player's 0 (the scripts' "the player": a race's checkpoints, the coins), else slot */
+/* the slot the scripts read of a character or ship (UsrControl): with Rep_SpFlows a player's slot is the single
+ * player's 0 (the scripts' "the player": a race's checkpoints, the coins), else slot */
 int Coop_UsrRead(int slot);
 /* the member whose character the scripts hold (Coop_UsrSlot), -1 */
 int Coop_HeldPlayer(struct cEntity *e);
-/* a member's called ship in the coop story: the party's hangar ship the story flies (Hangar.iHangarShip, as single
- * player's own ship Parking.CreatePlayerShip) parked at p; for its aux slot (the junkyard's lifeboat) a standard parked
- * ship, as the single player takes a parked one, else (a level without those: GDB) the aux slot's ship; NULL when the
- * hangar has none */
-struct cEntity *Coop_HangarShip(const vec3_t *p, float yaw);
-/* the level has no room for a called ship (indoors): coop calls none there */
-byte Coop_NoShipCall(void);
 /* a player's new character: it selects what it looks at, as the single player's (the conversations need it) */
 void Coop_Spawned(struct cEntity *e);
-/* the name of a player's character the scripts make (Chars.CreateMainChar of a possession or a conversor) on a coop
- * instance: a new one for the current member each time (the single player's Player0 and PlayerZ would be the same
- * entity for two members) and with Rep_SpFlows, NULL elsewhere */
+/* the name of a player's character the scripts make (Chars.CreateMainChar of a possession or a conversor) with
+ * Rep_SpFlows: a new one for the current player each time (the single player's Player0 and PlayerZ would be the same
+ * entity for two players), NULL elsewhere */
 const char *Coop_MainCharName(void);
-/* player i's slot is on e, a live character or ship other than the one the instance gave it: 1 when it is the
- * member's from now on (a possession or a conversor of the scripts: the member plays as that character, its class
- * kept in its state; a ship the scripts put it in), and with Rep_SpFlows (single player's boarding and parking); 0
- * elsewhere (the instance gives the player a new character) */
+/* player i's slot is on e, a live character or ship other than the one the instance gave it: with Rep_SpFlows 1, it
+ * is the player's from now on (single player's boarding and parking, a possession or a conversor of the scripts: the
+ * player plays as that character, its class kept in its state; a ship the scripts put it in); 0 elsewhere (the
+ * instance gives the player a new character) */
 byte Coop_Adopts(int i, struct cEntity *e);
 /* the scripts set the class (ActCtrl) of e: a member's character keeps it as the member's class (InfiltrateBank's
  * scene makes the chief of bankers D-Tritus again: the next level's character) */
@@ -227,8 +234,6 @@ void Coop_ActCtrlSet(struct cEntity *e);
 /* test: the buttons of a test press into player i's input of the tick (the line "press"), the race and the fight
  * helpers; back: how far back its client shows the other entities (s, the shots' lag compensation) */
 void Coop_TestInput(int i, struct NetRepInput *in, double back);
-/* test: player i's automatic test player wants its own ship at a switch (Replicate.c Rep_TestOwnShip) */
-byte Coop_TestOwnShip(int i);
 /* the level's start of the missions (MissionsFuncs.Init: the challenge's race and the mission arrow are placed
  * around the player; the Init of the map and of the mission libraries: a mission's race) on a coop instance without
  * a member yet: a stand-in character at the level's first spawn is the scripts' player meanwhile (on 1, gone with
@@ -243,18 +248,16 @@ byte Coop_IsStandIn(const struct cEntity *e);
 byte Coop_StartPos(vec3_t *p, float *yaw);
 /* player i came into the instance: a scene that plays is sent to its client, its character hidden until the end */
 void Coop_Joined(int i);
-/* the use arrow of t runs on the instance for a player's character (not only a door's) */
-byte Coop_UseAny(struct cEntity *t);
 /* the scores of a super deal (RacerScorer.ShowScorer, deal 1: Yes or No, 2: Continue) on a coop instance: the question
  * goes to the member as Coop_MenuYesNo, Continue's action runs CP_DEAL_SECS later (the table is on every member's
  * HUD); 1 when taken */
 byte Coop_DealScores(int deal, const char *title, const char *yes, const char *no);
 /* the character conversor's interface (CharConversor.AddInterfaceContent at the middle of the machine's action, 1:
  * it went to the client of the member that entered the machine, Coop_ConvEnter; the machine waits until the member
- * picked a class: the conversion runs here for it) and the end of the machine's action (Coop_ConvEnd: that member
- * in its context for the end's callbacks) */
+ * picked a class: the conversion runs here for it) and the end of the machine's action (Coop_ConvEnd: the member that
+ * uses the machine in its context for the end's callbacks) */
 void Coop_ConvEnter(void);
-void Coop_ConvEnd(void);
+void Coop_ConvEnd(const char *machine);
 /* the action set the scripts select (name): on a coop instance, where no input reads it, the one of its members'
  * play: Inactive while a scene plays, else Walk (a menu, a ride or a talk of one member is on its own client; the
  * scripts that wait for Walk, a remote communication, a walk out of a teleporter, go on) */
@@ -296,9 +299,11 @@ byte Coop_Command(const char *line);
  * elsewhere or without a member */
 int Coop_MissionPlayer(void);
 
-/* player i got into ship or out of its ship (NULL): the mission's callbacks of single player's parking run for it
- * (Parking.SwitchVehicleMissionCallback, SwitchCharMissionCallback and their Aux: the final fight's boss comes) */
-void Coop_Boarded(int i, struct cEntity *ship);
+/* single player's boarding (boarding 1) or parking (0) of the current player runs the mission's callbacks of the
+ * parking (Parking.SwitchVehicleMissionCallback, SwitchCharMissionCallback and their Aux: the final fight's boss
+ * comes): 1 when they run for it; on a coop instance by the party's pilot rule of data/coop/rules.def (pilot first: the
+ * first member in a ship has them, its leaving too; pilot each: every member), else always */
+byte Coop_PilotCallbacks(byte boarding);
 /* a mission's revival of the player's dead ship (Vehicles.ReSpawnShip of the final fight's and the super deals'
  * RespawnPlayer) runs: always but on a coop instance, where the dead member has a new character already (Death and a
  * failed mission) and its old ship (name) is gone or no member's */
@@ -330,8 +335,9 @@ void Coop_ClientLevelStart(void);
 byte Coop_ClientEnded(void);
 /* each frame of a client: the options; tests: SCRAP_COOP_SKIP=<s> (Escape that many seconds into a scene),
  * SCRAP_COOP_CHOOSE=<k>[:<entity prefix>] (option k of a list), SCRAP_COOP_ANSWER=yes|no[:<s>] (a question's answer
- * after 2 s or s), SCRAP_COOP_SHIPEDIT=<s> (the ship editor opens with the lifeboat in the hangar and closes after
- * that many seconds), SCRAP_COOP_CONV=<class>[,<class>...][:<s>] (the conversor's interface picks that class after
+ * after 2 s or s), SCRAP_COOP_SHIPEDIT=<s>[:build] (the ship editor closes after that many seconds with the
+ * lifeboat in the hangar; with build a ship is bought into hangar 1 first, its first hangar and ship type clicked, and
+ * the editor stays open 8 s at least), SCRAP_COOP_CONV=<class>[,<class>...][:<s>] (the conversor's interface picks that class after
  * 3 s or s, a list the next class at each visit and its last one after its end; "none": Escape), SCRAP_COOP_SPUTNIK=<s> (Sputnik's screen closes after s), SCRAP_COOP_WARNING=<s> (a text box
  * of the instance closes after s) */
 void Coop_ClientFrame(void);

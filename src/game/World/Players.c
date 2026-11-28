@@ -438,9 +438,9 @@ static struct {
 } g_Owned[PLAYERS_OWNED];
 static int g_NumOwned;
 
-/* the activities are single player's flows of a free world (Rep_SpFlows) */
+/* the activities of a free world are its players' own (Rep_FreeWorld; the coop story's are the party's) */
 static byte Players_Owns(void) {
-	return Rep_SpFlows() && g_Cur != &g_Pl[PLAYERS_NONE];
+	return Rep_FreeWorld() && g_Cur != &g_Pl[PLAYERS_NONE];
 }
 
 /* entry k still names its entity */

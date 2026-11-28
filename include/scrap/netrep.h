@@ -370,7 +370,7 @@ int NetRep_ReadAck(const uint8_t *data, int size, uint16_t *newest, uint32_t *bi
 #define NETREP_IN_ACT3 0x0004		/* character: use */
 #define NETREP_IN_LOCK 0x0008		/* character: the lock on the selection */
 #define NETREP_IN_BOOST 0x0010		/* ship: boost */
-#define NETREP_IN_SWITCH 0x0020		/* get into the nearest parked ship, out of the ship (on its press) */
+/* 0x0020: free (the sandbox's switch into a parked or a called ship before stage 11a) */
 #define NETREP_IN_FULL 0x0040		/* ship: the full thrust (its second accelerate key) */
 /* character: the presses of the next and the previous option of the arrow it listens to (the answers of a talk), each
  * a counter of 2 bits: the server takes one press when a counter is one more than in the input before */

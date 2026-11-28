@@ -47,6 +47,11 @@ typedef struct cModMove {
 	byte pad_3e[2];
 } cModMove;
 
+/* a scripted move carries the object now (not one that ended and holds it at its place) */
+static inline byte cObjMove_Runs(const cObjMove *m) {
+	return m->active && m->time < m->moveTime;
+}
+
 cModMove *cModMove_ctor(cModMove *self);
 void cModMove_dtor(cModMove *self);
 byte cModMove_VarF(cModMove *self, const char *name, double *d, int set);

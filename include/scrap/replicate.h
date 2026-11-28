@@ -54,9 +54,6 @@ void Rep_Close(void);
 /* the solo instance (-solo, include/scrap/inputtape.h): its one player, without a connection (conn -1), its input
  * from the input tape */
 void Rep_SoloJoin(void);
-/* player i's parked own ship old in place of the ship of its state (Travel_OwnShip: the ship its hangar flies now,
- * include/scrap/sputniks.h): the new one, NULL */
-struct cEntity *Rep_ReplaceShip(int i, struct cEntity *old);
 /* the players of the instance for the travel (include/scrap/travel.h): the connection of player i (-1), the player
  * of a connection (-1), player i back at the players' spawn ring */
 int Rep_PlayerConn(int i);
@@ -84,9 +81,18 @@ const char *Rep_EnterName(void);
 int Rep_SlotOf(const struct cEntity *e);
 /* a free place for a character around at (the place k of the rings around it on, 0 at itself): 1 with *out */
 byte Rep_FreeSpot(const vec3_t *at, int first, vec3_t *out);
-/* tests: the switch of player i (call 0: into the nearest parked ship or out of its ship; 2: into its own ship, see
- * Rep_TestOwnShip), or (call 1) a ship called beside it */
-void Rep_TestSwitch(int i, byte call);
+/* test (the instance's test line "switch", the coop story's automatic test player): player i on foot boards a parked
+ * ship by single player's use of its arrow (Sputnik.UseShip: it is put next to its own ship while healthy, else next
+ * to the nearest healthy parked ship, else the nearest one), in a ship it is put at rest over the nearest free parking
+ * box, whose OnTake parks it as single player's parking does. No player path reaches it */
+void Rep_TestSwitch(int i);
+/* test: a free parking box the test switch would park ship on (Parking.OnPark's) */
+byte Rep_TestBoxFree(struct cEntity *ship);
+/* test: player i next to the parked ship, facing it, and the use of its arrow (single player's boarding of it) */
+void Rep_TestBoard(int i, struct cEntity *ship);
+/* the faction's ship ability of free roam member i on foot (include/scrap/faction.h, Faction_CallShip): its rank's
+ * ship parked in front of it; 1 when called */
+byte Rep_CallFactionShip(int i);
 
 /* ---- watcher (Watch.c) ---- */
 

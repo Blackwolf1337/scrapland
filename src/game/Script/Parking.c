@@ -29,6 +29,7 @@
  */
 #include <string.h>
 
+#include "scrap/console.h"
 #include "scrap/coop.h"
 #include "scrap/game.h"
 #include "scrap/nativeobj.h"
@@ -56,20 +57,11 @@ static byte Pk_G(const char *name, nativeVal_t *slot) {
 	return Mode_Read(PK, name, slot);
 }
 
-/* an instance of the coop story or the PvP modes (their own rules): the own ships of its players are the instance's
- * (src/game/App/Replicate.c: called, parked, lost), the engine's parking callbacks take no ship as the player's own
- * there (Parking.PlayerShip may be None); with single player's flows of the players (include/scrap/play.h,
- * Rep_SpFlows) they are single player's */
+/* an instance of the PvP modes (their garage ships, src/game/App/Arena.c): the engine's parking callbacks take no ship
+ * as the player's own there (Parking.PlayerShip may be None); with single player's flows of the players (every other
+ * instance, include/scrap/play.h Rep_SpFlows) they are single player's */
 static byte Pk_NotOwn(void) {
 	return Net_Side() == NET_INSTANCE && !Rep_SpFlows();
-}
-
-/* Pk_NotOwn, but the coop story's party ship (the world's own Parking.PlayerShip of the level's start, Pk_BrowseItemPosN)
- * is single player's own ship in the world's context (a parking's callback for a ship no member owns) while it lives
- * (a destroyed one is none: its name read failed at every parking check) */
-static byte Pk_NotOwnShip(const nativeVal_t *ship) {
-	return Pk_NotOwn() && !(Coop_On() && Players_Current() == PLAYERS_NONE && Native_True(ship) &&
-		ship->type == NV_ENT && Native_Ent(ship));
 }
 
 /* Scrap.GetEntity(name) through its seam, the handle value (None for no entity) */
@@ -196,7 +188,23 @@ static byte Pk_UseArrow(const nativeVal_t *v) {
 /* `if callback: callback()` of a global of the module */
 static byte Pk_Callback(const char *name) {
 	byte called;
-	return Mode_CallIf(PK, name, &called);
+	byte ok = Mode_CallIf(PK, name, &called);
+	if (ok && called && Coop_On()) {
+		Con_Printf("coop: player %d %s a ship: Parking.%s\n", Players_Current(), strstr(name, "Vehicle") ? "into" :
+			"out of", name);
+	}
+	return ok;
+}
+
+/* the mission's callbacks of boarding (boarding 1: SwitchVehicleMissionCallback and its Aux) or of leaving a ship (0:
+ * SwitchCharMissionCallback and its Aux); not in the original: on a coop instance only for the party's pilot
+ * (Coop_PilotCallbacks) */
+static byte Pk_SwitchCallbacks(byte boarding) {
+	if (!Coop_PilotCallbacks(boarding)) {
+		return 1;
+	}
+	return boarding ? Pk_Callback("SwitchVehicleMissionCallback") && Pk_Callback("SwitchVehicleMissionCallbackAux") :
+		Pk_Callback("SwitchCharMissionCallback") && Pk_Callback("SwitchCharMissionCallbackAux");
 }
 
 /* SSound.OpenVoice(Scrap.Get("StreamPath") + OutSound.<sound>, 1) and PlayVoiceChannel(1) 0.3 s later */
@@ -387,7 +395,7 @@ static byte Pk_PlayVoiceChannelN(const nativeVal_t *channel) {
 
 /* ExecSwitchVehicleMissionCallback(): the mission callbacks of boarding */
 static byte Pk_ExecSwitchVehicleMissionCallbackN(void) {
-	return Pk_Callback("SwitchVehicleMissionCallback") && Pk_Callback("SwitchVehicleMissionCallbackAux");
+	return Pk_SwitchCallbacks(1);
 }
 
 /* EndPathCam(PathCam): the end of the parking camera: the character under control, the walk HUD */
@@ -400,7 +408,7 @@ static byte Pk_EndPathCamN(const nativeVal_t *path) {
 	Native_Free(x);
 	Mode_CamName(0, x);
 	return Mode_Done(&t, Pk_Ent(x, lcam) && Mode_VObjRead(lcam, "Target", x) && Pk_Ent(x, v) && LvN_SetI(v, "UsrControl", 0) &&
-		Pk_Callback("SwitchCharMissionCallback") && Pk_Callback("SwitchCharMissionCallbackAux") && Mode_ActionSet("Walk") &&
+		Pk_SwitchCallbacks(0) && Mode_ActionSet("Walk") &&
 		PORT_CALL(CharScorer, Create, NULL, "i", 0L) && LvN_PutNone(PK, "LastCamera") &&
 		PORT_OWN(Parking, RestoreDeathPlayerShip, NULL, ""));
 }
@@ -573,9 +581,7 @@ static byte Pk_OnParkN(const nativeVal_t *itemName, const nativeVal_t *vehName, 
 	nativeVal_t *dist = Mode_V(&t), *neg = Mode_V(&t), *rv = Mode_V(&t), *x0 = Mode_V(&t), *x2 = Mode_V(&t);
 	nativeVal_t *p3 = Mode_V(&t), *args = Mode_V(&t);
 	Native_SetInt(out, 0);
-	/* not in the original: on an instance a player gets out of its ship with its switch (src/game/App/Replicate.c); the
-	 * parking would take the player's ship from it (UsrControl -1), make single player's character and set the camera
-	 * path on the instance (a coop member without an own ship: Parking.PlayerShip None, a TypeError) */
+	/* not in the original: an instance of the PvP modes parks no ship (its garage ships, Pk_NotOwn) */
 	if (Pk_NotOwn()) {
 		return Mode_Done(&t, 1);
 	}
@@ -678,20 +684,11 @@ static byte Pk_SetDtritusPlateN(const nativeVal_t *v, const nativeVal_t *active)
 	if (!Mode_Import("Init")) {
 		return 0;
 	}
-	/* not in the original: single player's flows on an instance: the plate of the ship's owner (its context), none
-	 * for a ship no player owns */
+	/* not in the original: on an instance the plate of the ship's owner (its context, single player's flows), none for
+	 * a ship no player owns and in the PvP modes */
 	int owner = Rep_SpFlows() && v->type == NV_ENT ? Players_ShipOwner(Native_Ent(v)) : -1;
-	if (Rep_SpFlows() && owner < 0) {
+	if (Net_Side() == NET_INSTANCE && owner < 0) {
 		return 1;
-	}
-	/* the instance otherwise: the plate only for the coop party ship while it lives (a destroyed one's name read
-	 * failed at every respawn of a parked ship) */
-	if (owner < 0 && Pk_NotOwn()) {
-		byte none = !Pk_G("PlayerShip", &plate) || Pk_NotOwnShip(&plate);
-		Native_Free(&plate);
-		if (none) {
-			return 1;
-		}
 	}
 	int was = Players_Current();
 	if (owner >= 0) {
@@ -747,7 +744,9 @@ static byte Pk_CreatePlayerShipN(const nativeVal_t *pos) {
 	if (!Mode_Import("ShipEdit") || !Pk_G("PlayerShip", ship)) {
 		return Mode_Done(&t, 0);
 	}
-	if (ship->type != NV_NONE && (!Mode_VDel(ship) || !LvN_PutNone(PK, "PlayerShip"))) {
+	/* not in the original: on an instance an own ship the game deleted already (a wreck) is not deleted again */
+	byte gone = Net_Side() == NET_INSTANCE && ship->type == NV_ENT && !Native_Ent(ship);
+	if (ship->type != NV_NONE && ((!gone && !Mode_VDel(ship)) || !LvN_PutNone(PK, "PlayerShip"))) {
 		return Mode_Done(&t, 0);
 	}
 	Mode_SaveVar("Hangar.iHangarShip", x);
@@ -900,14 +899,8 @@ static byte Pk_OnParkingOccupiedN(const nativeVal_t *a) {
 	if (park <= 0) {
 		return Mode_Done(&t, park == 0);
 	}
-	/* not in the original: in coop the party's ship is the world's Parking.PlayerShip (the parking's check may run in a
-	 * member's context, whose own one is none: the party's ship far from the members was deleted) */
-	int was = Coop_On() ? Players_Enter(PLAYERS_NONE) : PLAYERS_NONE;
 	byte got = Pk_G("PlayerShip", ship);
-	byte none = got && Pk_NotOwnShip(ship);
-	if (Coop_On()) {
-		Players_Leave(was);
-	}
+	byte none = got && Pk_NotOwn();
 	if (!got) {
 		return Mode_Done(&t, 0);
 	}
@@ -1097,25 +1090,13 @@ static byte Pk_BrowseItemPos(byte join) {
 	nativeVal_t *usr = Mode_V(&t), *myPos = Mode_V(&t), *nearest = Mode_V(&t), *nearestDist = Mode_V(&t), *x = Mode_V(&t);
 	nativeVal_t *dummy = Mode_V(&t), *dist = Mode_V(&t), *dname = Mode_V(&t), *dpos = Mode_V(&t), *l = Mode_V(&t);
 	nativeVal_t *box = Mode_V(&t), *zone = Mode_V(&t), *ship = Mode_V(&t), *ang = Mode_V(&t);
-	/* the headless instance and a watcher have no startup player: every parking gets its box, no ship of the player;
-	 * not in the original: the coop story's instance has the party's ship and Sputnik as single player has them, at
-	 * the parking nearest to where single player starts (include/scrap/coop.h) */
+	/* the headless instance and a watcher have no startup player: every parking gets its box, no ship of the player
+	 * (a player's own ship comes at its join, Parking_PlayerJoin) */
 	byte none = (Net_Side() == NET_INSTANCE || Net_Side() == NET_CLIENT) && !join;
-	vec3_t start;
-	float yaw;
-	/* before the search of the parkings: the start's search of its spawn dummy would take its place */
-	byte coop = Net_Side() == NET_INSTANCE && !join && Coop_StartPos(&start, &yaw);
 	if (!Mode_DummyStartSeam("DM_Parking*", 1) || !Mode_UsrHandle(usr)) {
 		return Mode_Done(&t, 0);
 	}
-	if (coop) {
-		nativeVal_t c[3];
-		none = 0;
-		Native_SetFloat(&c[0], start.x);
-		Native_SetFloat(&c[1], start.y);
-		Native_SetFloat(&c[2], start.z);
-		Mode_Tuple3(myPos, &c[0], &c[1], &c[2]);
-	} else if (!none && !Mode_VObjRead(usr, "Pos", myPos)) {
+	if (!none && !Mode_VObjRead(usr, "Pos", myPos)) {
 		return Mode_Done(&t, 0);
 	}
 	Native_SetFloat(nearestDist, 10000000.0);

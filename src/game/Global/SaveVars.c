@@ -155,8 +155,8 @@ static void SV_ListFree(cSaveVar **list) {
 
 void SaveVar_LevelBegin(void) {
 	SV_ListFree(&g_LevelVars);
-	/* the worlds of single player's flows (the coop story keeps its party's variables) */
-	sv_levelOpen = Rep_SpFlows();
+	/* the free worlds (the coop story keeps its party's variables) */
+	sv_levelOpen = Rep_FreeWorld();
 }
 
 static void SV_LevelSet(const char *name, const char *value) {

@@ -2634,7 +2634,7 @@ static int gv_nover;
 /* the current player whose values these are, -1 */
 static int Native_GVarOwner(const char *name) {
 	int i = Players_Current();
-	return Rep_SpFlows() && i >= 0 && i < PLAYERS_MAX && NetClass_Find(NCT_GVAR, name) == NC_STATE ? i : -1;
+	return Rep_FreeWorld() && i >= 0 && i < PLAYERS_MAX && NetClass_Find(NCT_GVAR, name) == NC_STATE ? i : -1;
 }
 
 static int Native_GVarOverFind(int i, const char *name) {

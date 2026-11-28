@@ -469,7 +469,7 @@ static byte Cc_EndOfScene(const nativeVal_t *ename) {
 	nativeVal_t *usr = Mode_V(&t), *e = Mode_V(&t), *after = Mode_V(&t), *sv = Mode_V(&t), *act = Mode_V(&t);
 	nativeVal_t *msg = Mode_V(&t), *pos = Mode_V(&t);
 	/* not in the original: the member of a coop instance's machine is the player of its end */
-	Coop_ConvEnd();
+	Coop_ConvEnd(ename->type == NV_STR ? Native_Text(ename) : NULL);
 	if (!Mode_Import("Menu") || !Mode_Import("CharScorer") || !Mode_CamLink(Mode_S(&t, "")) || !Mode_UsrHandle(usr) ||
 		!LvN_SetI(usr, "AutoSelect", 1) || !LvN_SetI(usr, "MoveTime", 0) || !Mode_EntitySeam(ename, e) ||
 		!Mode_ActionSet("Walk") || !PORT_CALL(CharScorer, Create, NULL, "i", 0L) ||

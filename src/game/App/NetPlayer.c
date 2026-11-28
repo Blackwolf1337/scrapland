@@ -262,8 +262,7 @@ void NetPl_Accumulate(cEntity *e, NetPlAccum *a, float dt) {
 		m[2] = c->jump;
 		r[0] = c->hRot;
 		r[1] = c->vRot;
-		/* the use button acts as in single player (on what the arrow is on); the switch of the sandbox is the mission
-		 * info key (Play_Switch) */
+		/* the use button acts as in single player (on what the arrow is on) */
 		b = (c->act ? NETREP_IN_ACT : 0) | (c->act2 ? NETREP_IN_ACT2 : 0) | (c->act3 ? NETREP_IN_ACT3 : 0) |
 			(c->lock ? NETREP_IN_LOCK : 0);
 		/* the counters of the arrow's option presses, the newest of the tick's frames */

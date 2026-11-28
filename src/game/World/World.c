@@ -574,8 +574,7 @@ static void World_InputEvents(void) {
 			if ((Input_GetActionSet() == ACTSET_RACER && Input_ActionPressed(ACTSET_RACER, RACER_MISSION_INFO, 0)) ||
 				(Input_GetActionSet() == ACTSET_WALK && Input_ActionPressed(ACTSET_WALK, WALK_MISSION_INFO, 0))) {
 				if (g_Play) {
-					/* a player of the network: the key is the sandbox's switch (include/scrap/play.h) */
-					Play_Switch();
+					/* a player of the network: the mission's screen is the server's scripts' (include/scrap/play.h) */
 				} else if (Talk_IsShown()) {
 					g_RemainTalkTime = 0.0f;
 				} else {
@@ -1123,13 +1122,13 @@ void cWorld_Update(cWorld *self, float dt) {
 		TestChannel_WorldFrame();
 		for (n = self->entityList.next; n->data && n; n = n->next) {
 			cEntity *e = n->data;
-			/* the instance: a player's own character or ship (and the coop story's Sputnik a member uses) updates in
-			 * that player's context, so its actions, events and arrow run for it; any other entity in the world's,
-			 * which resolves "the player" around it (include/scrap/players.h) */
+			/* the instance: a player's own character or ship (and its own Sputnik) updates in that player's context,
+			 * so its actions, events and arrow run for it; any other entity in the world's, which resolves "the
+			 * player" around it (include/scrap/players.h) */
 			int prev = PLAYERS_NONE;
 			cEntity *run = NULL;
 			if (Net_Side() == NET_INSTANCE) {
-				int i = Sputniks_CoopUser(e);
+				int i = Sputniks_User(e);
 				prev = i >= 0 ? Players_Enter(i) : Players_EnterEntity(e);
 				run = Players_Run(e);
 			}

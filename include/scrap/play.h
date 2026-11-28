@@ -7,13 +7,11 @@
  * point of the level ("DM_Player_Spawn*", else "DM_Spawn*") with the fewest players near it, on a free place
  * there (a spawn point a new character falls from is not used again); it is told the replication slot of its entity
  * in a player message. Its inputs come in its ack messages; every tick, before the frame, each player's input of that
- * tick drives its entity (NetPl_Step). A free world's players use single player's flows (Rep_SpFlows). In the coop
- * story the switch button gets the character into the nearest parked ship ("Parked" of the parkings, no one in it,
- * owned by no other player) within PLAY_BOARD_RADIUS (with none there it calls the party's hangar ship or a new parked
- * ship to a free place beside it; the player owns it, -ships of them at once), or out of the ship (the ship stays
- * parked there); a taken ship gets every weapon and full ammo. A leave removes the
- * character (a ship the player was in stays parked); a dead player's entity is left to the game, the death costs of
- * single player apply (-lives, -rebuild; the alarm goes off) and the player comes back on foot after -respawn s (the
+ * tick drives its entity (NetPl_Step). The players use single player's own flows (Rep_SpFlows): their own ship and
+ * Sputnik at the parking, boarding by the use of a parked ship's arrow, parking on a box, the hangar; the coop story
+ * keeps its ship rules on top (include/scrap/coop.h). A leave removes the character (a ship the player was in stays
+ * parked); a dead player's entity is left to the game, the death costs of single player apply (-lives; the alarm goes
+ * off) and the player comes back on foot after -respawn s (the
  * player message without a slot has the kind NETREP_DEAD: the client's death camera). Hits of the instant-hit weapons
  * (Vulcan, Laser, Tesla, ATPC, Devastator) of a player are checked where the others are on the server (the server
  * time the client showed comes with its input and is counted for the status line, Rep_PlayerShot). The money,
@@ -75,7 +73,8 @@
  * input update, before its step (Watch_FrameInput, Play_PreFrame), not in the entity's frame after the step: a press
  * steps in the frame that saw it, the frame after it draws it (single player draws it a frame later).
  *
- * Controls: those of single player. The switch: Use (Walk set) on foot, Mission info (Racer set) in a ship.
+ * Controls: those of single player (the mission info key does nothing on a client: the mission's screen is the
+ * server's scripts').
  * SCRAP_PLAYLOG=<file>: a CSV line per server state of the own entity (tick, error, correction, ...). SCRAP_PLAYBOT=1:
  * the client plays itself (walks, takes a ship, flies, fires at the nearest other player) for tests; =npc: it fires
  * at ships of no player; =target: it takes a ship and stays in the air; =walk: it walks around on foot; =idle: no
@@ -96,8 +95,8 @@
 #include "scrap/netrep.h"
 #include "scrap/shared.h"
 
-#define PLAY_BOARD_RADIUS 4000.0f		/* units from a parked ship */
-#define PLAY_LEAVE_SPEED 3000.0f		/* a ship gets left only below this speed (units/s) */
+#define PLAY_BOARD_RADIUS 4000.0f		/* units from a parked ship (the test bots) */
+#define PLAY_LEAVE_SPEED 3000.0f		/* a ship the test bots park is slower (units/s) */
 #define PLAY_CORRECT_MIN 2.0f			/* units of prediction error that make a correction */
 #define PLAY_SMOOTH_HALF 0.08f			/* s: half life of the drawn offset of a correction */
 #define PLAY_SMOOTH_SNAP 8000.0f		/* units: a larger correction is a jump */
@@ -105,7 +104,6 @@
 #define PLAY_LOSS_LEAD 0.07				/* s more with loss: a later copy of a lost input comes in time */
 #define PLAY_STEPS 2					/* slot ticks per tick: 1/60 s each, as a player's of single player */
 #define PLAY_SLOT 0.0166666675f			/* 1/60: s of a slot of a player's character and ship (SetUsrControl) */
-#define PLAY_SHIPS_MAX 8					/* called ships a player may own (-ships) */
 #define PLAY_RESPAWN_SECS 3				/* s from a death to the new character (-respawn) */
 #define PLAY_HEADLESS_HZ 60				/* frames a second of a headless player */
 
@@ -252,11 +250,9 @@ void NetPl_SetPhys(struct cEntity *e, const float *phys, int n);
 
 /* ---- the instance's players (Replicate.c) ---- */
 
-/* the sandbox options of the instance's command line (Instance_ParseParam): -ships:<n> called ships a player owns
- * at once (1; a call past it removes the oldest), -respawn:<s> (PLAY_RESPAWN_SECS), -lives:<n> (0: infinite; at
- * none left the player starts again with the start money), -rebuild:0|1 (1: a player's own ship that died with it
- * costs its price at the next call, as single player's rebuild; 0 by default: the sandbox has no income yet), -spawn:<n> (all players at spawn point n, tests;
- * without it they spread over the spawn points); 1 when param is one of them */
+/* the sandbox options of the instance's command line (Instance_ParseParam): -respawn:<s> (PLAY_RESPAWN_SECS),
+ * -lives:<n> (0: infinite; at none left the player starts again with the start money), -spawn:<n> (all players at
+ * spawn point n, tests; without it they spread over the spawn points); 1 when param is one of them */
 byte Rep_ParseParam(const char *param, const char *ext);
 /* a test line of the instance's standard input: "life <player> <n>" sets the life of the player's entity (its
  * damage and death run as for a hit); 1 when it was one */
@@ -264,12 +260,16 @@ byte Rep_Command(const char *line);
 /* before the frame of tick: each player's input of the tick into its entity */
 void Rep_PreFrame(uint64_t tick);
 /* the players of the instance use single player's own flows (stage 3.6 of the second multiplayer design): their own
- * ship and Sputnik at the level's parking (Parking.PlayerShip, Sputnik.spt per player), boarding a parked ship by its
- * use arrow (Sputnik.UseShip, Parking.UseShip), parking on a box (Parking.OnPark), with the scripts' UsrControl 0 as
- * the player's slot (Coop_UsrSlot, Coop_UsrRead) and the scripts' new character or ship as the player's (Coop_Adopts):
- * every instance but the coop story (its own rules: the switch into the nearest parked ship, a called ship, the party's
- * hangar ship) and the PvP modes (their garage ships) */
+ * ship and Sputnik at the level's parking (Parking.PlayerShip, Sputnik.spt per player; a coop member's of the party's
+ * hangar), boarding a parked ship by its use arrow (Sputnik.UseShip, Parking.UseShip), parking on a box
+ * (Parking.OnPark), the per player camera of view 0, with the scripts' UsrControl 0 as the player's slot (Coop_UsrSlot,
+ * Coop_UsrRead) and the scripts' new character or ship as the player's (Coop_Adopts): every instance but the PvP modes
+ * (their garage ships) */
 byte Rep_SpFlows(void);
+/* the free world's own activities of single player's flows (Rep_SpFlows without the coop story, whose party keeps
+ * the story's): a player's own lives and challenge, the activities' entities, its Char, mission state and level
+ * variables, a level change of the scripts as its own travel */
+byte Rep_FreeWorld(void);
 /* single player's flows: player i's own entity (its own ship) dies and the scripts delete it in its death
  * (Vehicles.OnDeath losing the hangar's ship): the instance's death of the player now, while the entity is there */
 void Rep_OwnDied(int i);
@@ -358,9 +358,6 @@ void Play_PreFrame(double now, double rtt, double rttVar, float loss);
 int Play_TakeInputs(NetRepInput *in, int *n, uint32_t *shownMs);
 void Play_PostFrame(float dt);
 void Play_Status(void);
-/* the mission info key of the own player: the sandbox's switch (into the nearest parked or a called ship, out of
- * the ship) with the next tick's input */
-void Play_Switch(void);
 /* the corrections of the own entity's prediction since the start */
 uint32_t Play_Corrections(void);
 /* the own player gone (a travel to another instance) */

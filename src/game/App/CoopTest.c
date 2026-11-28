@@ -85,10 +85,12 @@
 #define CP_LIFE_LOW 60				/* test: percent of its most life under which a ship takes a life box */
 #define CP_HIDE_SECS 90.0			/* test: s a character low on life hides from the police at most */
 #define CP_HIDE_FAR 6000.0f			/* test: units a hiding place is from the character at least */
-#define CP_SWAP_FLOOR 3000.0f		/* test: units below such a ship a floor is looked for (a called ship's drop) */
-#define CP_SWAP_GAP 12.0
-#define CP_SWAP_SAME 90.0			/* test: s before it leaves the same ship again (none could be called instead) */
-#define CP_SHIPLESS 20.0			/* test: s on foot without the ship it asks for before it is put at a spawn */			/* test: s between two changes of a ship low on life without a life box */
+#define CP_SWAP_GAP 12.0			/* test: s between two changes of a ship low on life without a life box */
+#define CP_SWAP_SAME 90.0			/* test: s before it leaves the same ship again (no other one to take) */
+#define CP_SHIPLESS 20.0			/* test: s on foot without the ship it asks for before it is put at a spawn */
+#define CP_AMMO_FILL 30.0			/* test: s between two fills of its ammo where the level has no ammo box */
+#define CP_SWITCH_GAP 8.0			/* test: s between two switches (single player's boarding and parking take that long) */
+#define CP_PILOT_WAIT 10.0			/* test: s a helper waits on foot for the mission's member to board first */
 #define CP_FIGHT_USELESS 10.0		/* test: s a weapon fires at a target near ahead that loses no life: not taken again */
 #define CP_FIGHT_RED "red"			/* test: the fight list of all the red ones (or enemies) of the level */
 #define CP_POSSESS_SECS 90.0		/* test: a possession is given up after this */
@@ -102,7 +104,7 @@
 #define CP_USE_BOARD 120.0			/* test: s after a use before it boards for a mission that starts so */
 #define CP_USE_HOLD 5.0				/* test: s it waits after a use (the talk of a call starts after it) */
 #define CP_SHIP_ITEM 1000.0f		/* test: outdoors an item this wide is a ship's (flown onto) */
-#define CP_SHIP_ASK 12.0			/* test: s it asks for a ship (the switch) before it walks */
+#define CP_SHIP_ASK 12.0			/* test: s it asks for a ship (Cp_Switch) before it walks */
 #define CP_ALARM_WAIT 40.0			/* test: s it waits for its alarm to fall before a use (a forbidden area keeps it on) */
 #define CP_TALK_WAIT 90.0			/* test: s it listens to its talk of a phone cab at most (one whose end was lost stays) */
 #define CP_CALL_WAIT 20.0			/* test: s it waits for a remote communication of the party to start, at most */
@@ -117,6 +119,7 @@
 #define CP_WALK_NEAR 60.0f			/* test: a point of its path this near is passed */
 #define CP_WALK_WAIT 900.0f			/* test: a walker waits for a character this near (one that follows it) */
 #define CP_WALK_ALONE 15.0			/* test: s it waits for one at most */
+#define CP_WALK_CLEAR 500.0f		/* test: members this near a walk's follower that does not come step aside */
 #define CP_WALK_LEASH 1500.0f		/* test: followers further than this are none (BeatPickus' thugs stop there) */
 #define CP_WALK_STUCK 4.0			/* test: s without coming CP_WALK_STEP / 4 further: placed at its path's point */
 #define CP_WALK_END 600.0f			/* test: a walk that comes no nearer within this ends (the goto's last step) */
@@ -294,26 +297,43 @@ static void Cp_FightUseless(int i, cEntity *t, int w, byte firing, double now) {
 
 static void Cp_InWorld(vec3_t *p);
 
-/* test: player i's ship e (low on life or on the ammo that hurts) is left for a new one where the level has no box of
- * it (the story's levels have none), as a player gets into another ship: a parked one or a called one (the own one
- * low on life stays, Replicate.c Rep_TestOwnShip); once in CP_SWAP_GAP s; 1 when it gets out */
+/* test: player i's automatic player into a ship on foot, out of its ship in one, by single player's flows (the
+ * instance's test switch, Replicate.c Rep_TestSwitch: the use of a parked ship's arrow, the parking on a box); once in
+ * CP_SWITCH_GAP s */
+static void Cp_Switch(int i, double now) {
+	if (now - g_Coop.pl[i].switchAt < CP_SWITCH_GAP) {
+		return;
+	}
+	/* a helper boards after the member that plays the mission's targets (the first member in a ship gets the boarding
+	 * callbacks: FindDtritusMatrix's radar went to a helper of eight that boarded first, the member never saw the
+	 * matrix), as players let their mission's player go first */
+	if (g_Coop.pl[i].autoOn == 2 && g_Coop.pilot < 0 && now - g_Coop.pl[i].helperSince < CP_PILOT_WAIT) {
+		for (int j = 0; j < PLAYERS_MAX; j++) {
+			cEntity *m = g_Coop.pl[j].autoOn == 1 && Rep_PlayerConn(j) >= 0 ? Players_Get(j) : NULL;
+			if (m && NetPl_Kind(m) == NETREP_CHAR) {
+				return;
+			}
+		}
+	}
+	g_Coop.pl[i].switchAt = now;
+	Rep_TestSwitch(i);
+}
+
+/* test: player i's ship e (low on life or on the ammo that hurts) is left for another one where the level has no box
+ * of it (the story's levels have none), as a player parks it and takes another parked ship (the test switch takes a
+ * healthy one first); once in CP_SWAP_GAP s, only with a free parking box; 1 when it parks */
 static byte Cp_NewShip(int i, cEntity *e, double now, const char *why) {
-	/* only over a floor near below (out of the level, over no floor, it fell and no ship could be called for it: it
-	 * stayed on foot) */
-	vec3_t in = e->pos, down = { e->pos.x, e->pos.y - CP_SWAP_FLOOR, e->pos.z };
-	Cp_InWorld(&in);
-	/* (in the same ship again after a change: no other ship could be called here, it stays in that one) */
-	if (now - g_Coop.pl[i].swapAt < (g_Coop.pl[i].swapOf == e ? CP_SWAP_SAME : CP_SWAP_GAP) || in.x != e->pos.x ||
-		in.z != e->pos.z || !Engine_TestLine(&e->pos, &down, NULL, NULL)) {
+	/* (in the same ship again after a change: no other ship to take here, it stays in that one; no free parking box:
+	 * it cannot leave the ship) */
+	if (now - g_Coop.pl[i].swapAt < (g_Coop.pl[i].swapOf == e ? CP_SWAP_SAME : CP_SWAP_GAP) || !Rep_TestBoxFree(e)) {
 		return 0;
 	}
 	g_Coop.pl[i].swapAt = now;
 	g_Coop.pl[i].swapOf = e;
-	Obj_SetVel(e, &(vec3_t){ 0.0f, 0.0f, 0.0f });
-	g_Coop.pl[i].press = NETREP_IN_SWITCH;
-	g_Coop.pl[i].pressTicks = 1;
-	g_Coop.pl[i].pressPulse = 0;
-	Con_Printf("coop: player %d: no %s box: out of %s (life %.0f) for a new ship\n", i, why, e->name, (double)WLife(e)->life);
+	Con_Printf("coop: player %d: no %s box: parks %s (life %.0f) for another ship\n", i, why, e->name,
+		(double)WLife(e)->life);
+	g_Coop.pl[i].switchAt = 0.0;
+	Cp_Switch(i, now);
 	return 1;
 }
 
@@ -352,9 +372,20 @@ static byte Cp_FightAmmo(int i, cEntity *e, double now) {
 		}
 	}
 	if (!box) {
-		/* every one taken lately: the oldest again next time; none at all: a new ship (its ammo) */
+		/* every one taken lately: the oldest again next time; none at all (the levels of the story have no ammo boxes):
+		 * a test condition, the ammo of its weapons is filled once in CP_AMMO_FILL s, as single player's player comes to
+		 * a fight with the ammo it bought and the boxes it took (the called ship of every weapon and full ammo did it
+		 * before stage 11a; no player path reaches this) */
 		if (!g_Coop.pl[i].ammoTried[0][0]) {
-			return Cp_NewShip(i, e, now, "ammo");
+			if (now - g_Coop.pl[i].ammoFillAt < CP_AMMO_FILL) {
+				return 0;
+			}
+			g_Coop.pl[i].ammoFillAt = now;
+			for (int k = 0; k < g_pWorld->ammo.count; k++) {
+				cWeaponManager_SetAmmo(m, k, TABLE_AT(g_pWorld->ammo, k)->max);
+			}
+			Con_Printf("coop: player %d: no ammo box: the ammo of %s filled (test)\n", i, e->name);
+			return 0;
 		}
 		g_Coop.pl[i].ammoTried[g_Coop.pl[i].ammoNext][0] = 0;
 		g_Coop.pl[i].ammoNext = (g_Coop.pl[i].ammoNext + 1) % CP_AMMO_TRIED;
@@ -393,8 +424,8 @@ static byte Cp_FightLife(int i, cEntity *e, double now) {
 		}
 	}
 	if (!box) {
-		/* no life box (the story's levels have none): out of the ship, as a player gets into a new one (a parked or a
-		 * called ship; the own one low on life is left, Replicate.c Rep_TestOwnShip) */
+		/* no life box (the story's levels have none): it parks the ship and takes another one (a healthy parked one
+		 * first, Replicate.c Rep_TestSwitch) */
 		return Cp_NewShip(i, e, now, "life");
 	}
 	g_Coop.pl[i].lifeBoxAt = now;
@@ -442,9 +473,8 @@ static void Cp_TestMelee(int i, NetRepInput *in, cEntity *t, float d, double now
 	}
 }
 
-/* test: player i on foot gets no ship for CP_SHIPLESS s (left a ship over a floor far below or out of the level: no
- * place for a called ship, no parked one): put at the player spawn of the level nearest to it, as a player walks back
- * to the streets */
+/* test: player i on foot gets no ship for CP_SHIPLESS s (no parked ship and no own one in the level): put at the player
+ * spawn of the level nearest to it, as a player walks back to the streets */
 static void Cp_Shipless(int i, cEntity *e, double now) {
 	if (g_Coop.pl[i].shiplessSince <= 0.0) {
 		g_Coop.pl[i].shiplessSince = now;
@@ -518,8 +548,8 @@ static void Cp_Fight(int i, NetRepInput *in, double back) {
 	float d = sqrtf(best), near = g_Coop.pl[i].follow ? CP_FOLLOW_NEAR : CP_FIGHT_NEAR;
 	double now = Instance_Time();
 	if (kind == NETREP_CHAR && Entity_IsType(t, TYEN_CAR)) {
-		/* a ship to fight a ship: the switch (into the nearest parked ship, else a called one) */
-		in->buttons |= fmod(now, 2.0) < 1.0 / INSTANCE_TICK_HZ ? NETREP_IN_SWITCH : 0;
+		/* a ship to fight a ship: into a parked one (the own ship when none is near) */
+		Cp_Switch(i, now);
 		Cp_Shipless(i, e, now);
 		return;
 	}
@@ -975,6 +1005,35 @@ static byte Cp_FlyTo(int i, NetRepInput *in, cEntity *e, cEntity *g, float near,
 	return 1;
 }
 
+/* test: the other members on foot that stand around follower f of player i's walk (e) step aside behind the walker, as
+ * players make way: eight members gathered next to the member of a scene stood around GetAuthorization's human, who
+ * could not get through them to follow the walker */
+static void Cp_StepAside(int i, cEntity *e, cEntity *f) {
+	float bx = e->pos.x - f->pos.x, bz = e->pos.z - f->pos.z, bl = sqrtf(bx * bx + bz * bz);
+	if (bl < 1.0f) {
+		return;
+	}
+	bx /= bl;
+	bz /= bl;
+	for (int k = 0, n = 0; k < PLAYERS_MAX; k++) {
+		cEntity *m = k != i && Rep_PlayerConn(k) >= 0 ? Players_Get(k) : NULL;
+		float mx = m ? m->pos.x - f->pos.x : 0.0f, mz = m ? m->pos.z - f->pos.z : 0.0f;
+		if (!m || NetPl_Kind(m) != NETREP_CHAR || mx * mx + mz * mz >= CP_WALK_CLEAR * CP_WALK_CLEAR) {
+			continue;
+		}
+		/* behind the walker, away from the follower, side by side */
+		float d = CP_WALK_CLEAR + 150.0f * (float)(n / 3), s = 200.0f * (float)(n % 3 - 1);
+		vec3_t at = { e->pos.x + bx * d - bz * s, e->pos.y + 50.0f, e->pos.z + bz * d + bx * s }, p;
+		if (!Rep_FreeSpot(&at, 0, &p)) {
+			continue;
+		}
+		m->pos = p;
+		Rep_Placed(k);
+		n++;
+		Con_Printf("coop: player %d steps aside for %s, the follower of player %d\n", k, f->name, i);
+	}
+}
+
 /* test: player i on foot (e) further than CP_WALK_FAR from t walks there through its input along the level's AI graph
  * while a follower is near it, waits for one that fell behind and goes back to it after CP_WALK_ALONE s, as a player
  * walks with characters that follow him (BeatPickus' thugs, or the one of the test line: GoWithHuman's human;
@@ -1023,6 +1082,9 @@ static byte Cp_WalkStep(int i, NetRepInput *in, cEntity *e, cEntity *t, double n
 			}
 		}
 		byte near = !back || best < CP_WALK_WAIT * CP_WALK_WAIT;
+		if (!near) {
+			Cp_StepAside(i, e, back);
+		}
 		g_Coop.pl[i].autoSince = now;
 		g_Coop.pl[i].autoUse = 0.0;
 		g_Coop.pl[i].autoAt[0] = 0;
@@ -1466,7 +1528,6 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		g_Coop.pl[i].autoSince = now;
 		return;
 	}
-	byte pulse = fmod(now, 2.0) < 1.0 / INSTANCE_TICK_HZ;
 	/* the mission's targets to fight, else any red one of the level (a mission's enemies it marks without targets; not
 	 * while the mission has a target of another kind: a ship to follow, a character to talk to; the helper fights them) */
 	cEntity *escort = Cp_Escorted();
@@ -1488,7 +1549,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		if (kind == NETREP_SHIP) {
 			Cp_TestRace(i);
 		} else {
-			in->buttons |= pulse ? NETREP_IN_SWITCH : 0;
+			Cp_Switch(i, now);
 		}
 		return;
 	}
@@ -1539,7 +1600,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		if (kind == NETREP_SHIP) {
 			Cp_TestRace(i);
 		} else {
-			in->buttons |= pulse ? NETREP_IN_SWITCH : 0;
+			Cp_Switch(i, now);
 		}
 		return;
 	}
@@ -1584,8 +1645,8 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		((cItemEntity *)item)->radius >= CP_SHIP_ITEM)))) {
 		/* one in the air, far away outdoors or a ship's (a wide one: DistractHumphrey's meeting point, made for the
 		 * player's ship, on foot a point below the traffic's grid stopped the instance) is flown onto: into a ship
-		 * first (the switch) */
-		in->buttons |= pulse ? NETREP_IN_SWITCH : 0;
+		 * first (Cp_Switch) */
+		Cp_Switch(i, now);
 		return;
 	}
 	if (item) {
@@ -1610,7 +1671,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 			(g_Coop.pl[i].usedAt <= 0.0 || now - g_Coop.pl[i].usedAt >= CP_USE_BOARD)) {
 			/* the mission starts when the player boards (its level again after a failure): into a ship; not soon after a
 			 * use (GetDataPart3's call to Deep Throat: the boarding's callback started the data's waves again) */
-			in->buttons |= pulse ? NETREP_IN_SWITCH : 0;
+			Cp_Switch(i, now);
 		}
 		return;
 	}
@@ -1648,27 +1709,15 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		return;
 	}
 	if (kind == NETREP_SHIP) {
-		/* its ship flies to the target first, then out of it near the place it goes to (a roof pushes a ship off: no
-		 * time to wait for a calm one) */
-		if (!Cp_FlyTo(i, in, e, t, CP_AUTO_OUT, now)) {
-			byte pulse = fmod(now, 0.5) < 1.0 / INSTANCE_TICK_HZ;
-			in->buttons |= pulse ? NETREP_IN_SWITCH : 0;
-			if (pulse) {
-				/* a ship that does not come to rest near its goal (it circles at full speed) is stopped: the
-				 * switch leaves only a slow ship */
-				const vec3_t *v = &Obj(e)->vel;
-				double speed = sqrt((double)(v->x * v->x + v->y * v->y + v->z * v->z));
-				Con_Printf("coop: player %d (auto) gets out of %s near %s (speed %.0f)\n", i, e->name, t->name, speed);
-				if (speed > PLAY_LEAVE_SPEED) {
-					vec3_t zero = { 0.0f, 0.0f, 0.0f };
-					Obj_SetVel(e, &zero);
-				}
-			}
+		/* its ship flies to the target first, then parks at the free box nearest to it (single player's parking) */
+		if (!Cp_FlyTo(i, in, e, t, CP_AUTO_OUT, now) && now - g_Coop.pl[i].switchAt >= CP_SWITCH_GAP) {
+			Con_Printf("coop: player %d (auto) parks %s near %s\n", i, e->name, t->name);
+			Cp_Switch(i, now);
 		}
 		return;
 	}
-	/* outdoors a target far away: into a ship first (the switch: a parked one near, else its called ship), as a player
-	 * flies there; it walks when it gets none */
+	/* outdoors a target far away: into a ship first (a parked one near, else its own ship), as a player flies there;
+	 * it walks when it gets none */
 	float fx = t->pos.x - e->pos.x, fz = t->pos.z - e->pos.z;
 	if (Cp_WalkGraph() || Entity_IsType(t, TYEN_CAR) || fx * fx + fz * fz <= CP_AUTO_SHIP * CP_AUTO_SHIP ||
 		(g_Coop.pl[i].usedAt > 0.0 && now - g_Coop.pl[i].usedAt < CP_USE_BOARD)) {
@@ -1678,17 +1727,16 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		g_Coop.pl[i].shipAsk = now;
 		Con_Printf("coop: player %d (auto) asks for a ship to %s\n", i, t->name);
 	} else if (now - g_Coop.pl[i].shipAsk < CP_SHIP_ASK) {
-		in->buttons |= fmod(now, 2.0) < 1.0 / INSTANCE_TICK_HZ ? NETREP_IN_SWITCH : 0;
+		Cp_Switch(i, now);
 		return;
 	}
-	/* a parked ship of the mission (the one to steal): next to it and into it with the switch */
+	/* a parked ship of the mission (the one to steal): next to it and the use of its arrow */
 	if (Entity_IsType(t, TYEN_CAR) && !strncmp(t->name, "Parked", 6)) {
 		if (strcmp(g_Coop.pl[i].autoAt, t->name) || now - g_Coop.pl[i].autoSince >= CP_AUTO_GAP) {
 			Str_Copy(g_Coop.pl[i].autoAt, t->name, sizeof(g_Coop.pl[i].autoAt));
 			g_Coop.pl[i].autoSince = now;
 			Con_Printf("coop: player %d (auto) boards %s\n", i, t->name);
-			Travel_TestGoto(i, t->name, 0.0f, 300.0f);
-			Rep_TestSwitch(i, 0);
+			Rep_TestBoard(i, t);
 		}
 		return;
 	}
@@ -1810,10 +1858,6 @@ static void Cp_TestPossess(int i, NetRepInput *in) {
 	}
 }
 
-byte Coop_TestOwnShip(int i) {
-	return i >= 0 && i < PLAYERS_MAX && (g_Coop.pl[i].autoOn || g_Coop.pl[i].fight);
-}
-
 /* test: a test player's entity that flew or was pushed out of the box of the level's grid (a fight's chase: no floor
  * and no place for a ship there, the traffic AI took its camera far outside) is put back at the box's edge, as a pilot
  * turns back at the level's border */
@@ -1837,6 +1881,12 @@ static void Cp_BackInWorld(int i) {
 
 void Coop_TestInput(int i, NetRepInput *in, double back) {
 	if (i < 0 || i >= PLAYERS_MAX) {
+		return;
+	}
+	/* nothing while a move of the scripts carries its entity (the boarding's take-off off the parking box: a ship placed
+	 * away meanwhile came back onto the box, free again by then, and parked) */
+	cEntity *own = Players_Get(i);
+	if (own && cObjMove_Runs(&Obj(own)->move)) {
 		return;
 	}
 	if (g_Coop.pl[i].autoOn || g_Coop.pl[i].fight) {
@@ -1867,7 +1917,7 @@ static uint16_t Cp_Buttons(const char *names) {
 		const char *name;
 		uint16_t bit;
 	} bits[] = { { "act", NETREP_IN_ACT }, { "act2", NETREP_IN_ACT2 }, { "act3", NETREP_IN_ACT3 },
-		{ "lock", NETREP_IN_LOCK }, { "boost", NETREP_IN_BOOST }, { "switch", NETREP_IN_SWITCH } };
+		{ "lock", NETREP_IN_LOCK }, { "boost", NETREP_IN_BOOST } };
 	uint16_t b = 0;
 	for (int k = 0; k < (int)(sizeof(bits) / sizeof(bits[0])); k++) {
 		const char *at = strstr(names, bits[k].name);
@@ -2055,6 +2105,7 @@ byte Coop_Command(const char *line) {
 		g_Coop.pl[i].autoAt[0] = 0;
 		g_Coop.pl[i].autoUse = 0.0;
 		g_Coop.pl[i].fightAt[0] = 0;
+		g_Coop.pl[i].helperSince = Instance_Time();
 		Con_Printf("coop: player %d plays the mission's targets%s\n", i, !on ? ": off" : on == 2 ? ": fights only" : "");
 		return 1;
 	}
@@ -2096,10 +2147,10 @@ byte Coop_Command(const char *line) {
 		return 1;
 	}
 	if (sscanf(line, "ship %d", &i) == 1 && i >= 0 && i < PLAYERS_MAX) {
-		/* into the nearest parked ship (or a called one) when it is on foot; nothing in a ship */
+		/* into the nearest parked ship (or its own one) when it is on foot; nothing in a ship */
 		cEntity *e = Players_Get(i);
 		if (e && NetPl_Kind(e) == NETREP_CHAR) {
-			Rep_TestSwitch(i, 0);
+			Rep_TestSwitch(i);
 		}
 		return 1;
 	}
@@ -2144,7 +2195,7 @@ byte Coop_Command(const char *line) {
 		return 1;
 	}
 	if (sscanf(line, "board %d %63s", &i, name) == 2 && i >= 0 && i < PLAYERS_MAX) {
-		/* the member next to the nearest parked ship whose model has the text, and into it with its switch */
+		/* the member next to the nearest parked ship whose model has the text, and the use of its arrow */
 		cEntity *e = Players_Get(i), *best = NULL;
 		float bestD = 0.0f;
 		for (cEntity *v = e ? cWorld_GetFirstEntity(g_pWorld) : NULL; v; v = cEntity_Next(v)) {
@@ -2162,8 +2213,7 @@ byte Coop_Command(const char *line) {
 			}
 		}
 		if (best) {
-			Travel_TestGoto(i, best->name, 0.0f, 300.0f);
-			Rep_TestSwitch(i, 0);
+			Rep_TestBoard(i, best);
 		} else {
 			Con_Printf("coop: no parked ship of %s for player %d\n", name, i);
 		}

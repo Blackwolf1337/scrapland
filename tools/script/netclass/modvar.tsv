@@ -1359,12 +1359,12 @@ Split.RespawnTime	WORLD	one value for the world (SIM module)
 Split.Scorer	WORLD	one value for the world (SIM module)
 Split.SplitMaps	WORLD	one value for the world (SIM module)
 Sputnik.Angulus	WORLD	one value for the world (SIM module)
-Sputnik.LastAng	PARTY	Sputnik of the party: the coop story's one, a player's own outside coop (sandbox, freeroam)
-Sputnik.LastHangar	PARTY	Sputnik of the party: the coop story's one, a player's own outside coop (sandbox, freeroam)
-Sputnik.LastPos	PARTY	Sputnik of the party: the coop story's one, a player's own outside coop (sandbox, freeroam)
-Sputnik.ply	PARTY	Sputnik of the party: the coop story's one, a player's own outside coop (sandbox, freeroam)
-Sputnik.spt	PARTY	Sputnik of the party: the coop story's one, a player's own outside coop (sandbox, freeroam)
-SputnikInterface.EndSputnikCallBack	PARTY	Sputnik of the party: the coop story's one, a player's own outside coop (sandbox, freeroam)
+Sputnik.LastAng	PLAYER	a player's own Sputnik and its hangar screen (stage 11a: a coop member's own too, single player's flows)
+Sputnik.LastHangar	PLAYER	a player's own Sputnik and its hangar screen (stage 11a: a coop member's own too, single player's flows)
+Sputnik.LastPos	PLAYER	a player's own Sputnik and its hangar screen (stage 11a: a coop member's own too, single player's flows)
+Sputnik.ply	PLAYER	a player's own Sputnik and its hangar screen (stage 11a: a coop member's own too, single player's flows)
+Sputnik.spt	PLAYER	a player's own Sputnik and its hangar screen (stage 11a: a coop member's own too, single player's flows)
+SputnikInterface.EndSputnikCallBack	PLAYER	a player's own Sputnik and its hangar screen (stage 11a: a coop member's own too, single player's flows)
 SputnikInterface.offsetX	CLIENT	menu or interface state of the client
 SputnikInterface.offsetY	CLIENT	menu or interface state of the client
 SputnikInterface.rebuildCost	CLIENT	menu or interface state of the client

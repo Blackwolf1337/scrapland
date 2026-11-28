@@ -8,6 +8,7 @@
 #include "scrap/app.h"
 #include "scrap/collisiongrid.h"
 #include "scrap/console.h"
+#include "scrap/coop.h"
 #include "scrap/game.h"
 #include "scrap/global.h"
 #include "scrap/nativeobj.h"
@@ -305,7 +306,7 @@ API_FN(Scrap, GetCam) {
 	}
 	/* not in the original: view 0 in a player's context of an instance is that player's camera (Mode_CamName;
 	 * the outdoor scenes of the missions set its CamDist, Target, ...) */
-	if (i == 0 && Rep_SpFlows() && Players_Current() != PLAYERS_NONE) {
+	if (i == 0 && Rep_SpFlows() && Players_Current() != PLAYERS_NONE && !Coop_SceneCam()) {
 		Mode_CamName(i, out);
 		return 1;
 	}

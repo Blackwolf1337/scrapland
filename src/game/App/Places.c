@@ -496,12 +496,12 @@ void Places_Input(int i, cEntity *e, NetRepInput *in) {
 	}
 	cEntity *t = WChar_Victim(e);
 	const PlaceGate *g = Pl_GateOf(t);
-	byte use = (in->buttons & (NETREP_IN_SWITCH | NETREP_IN_ACT3)) != 0;
+	byte use = (in->buttons & NETREP_IN_ACT3) != 0;
 	if (g && use) {
 		if (!pl.useHeld[i]) {
 			Pl_Take(i, g, WLife(t)->arrow.iOpt);
 		}
-		in->buttons &= (uint16_t)~(NETREP_IN_SWITCH | NETREP_IN_ACT3);
+		in->buttons &= (uint16_t)~NETREP_IN_ACT3;
 	}
 	pl.useHeld[i] = g && use;
 }

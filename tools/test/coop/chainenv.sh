@@ -87,8 +87,9 @@ export AUTO_MID_MapDecont='@|inst @ use $a Decontamination_keyboard|scene Decont
 # Fake: its scene chain plays by itself and ends in the Junkyard
 export AUTO_A_Fake='-' AUTO_B_Fake='-'
 # RustyFirstContact: Berto's scene, Rusty's talk, the keypad: the tutorial question and the ship editor on pa's client
-# (SCRAP_COOP_ANSWER, SCRAP_COOP_SHIPEDIT), the platform: Rusty's farewell, the elevator to Outskirts
-export AUTO_A_Mission_RustyFirstContact='-' AUTO_B_Mission_RustyFirstContact='-'
+# (SCRAP_COOP_ANSWER, SCRAP_COOP_SHIPEDIT: the party's first ship built into hangar 1, as single player builds it
+# there), the platform: Rusty's farewell, the elevator to Outskirts
+export AUTO_A_Mission_RustyFirstContact='-' AUTO_B_Mission_RustyFirstContact='-' AUTO_ENV_Mission_RustyFirstContact='SCRAP_COOP_SHIPEDIT=8:build'
 export AUTO_MID_Mission_RustyFirstContact='@|-|scene Mecanic ended|300|Berto'"'"'s scene (any time);;@|inst @ goto $a Rusty_0 0 250||||;;@|wait 2||||;;@|inst @ use $a Rusty_0|player $a uses Rusty_0|10|pa talks to Rusty;;@|wait 25||||;;@|inst @ goto $a DM_EditKeyboard 0 250||||;;@|wait 3||||;;@|inst @ use $a DM_EditKeyboard|ui: the yesno opens on the client of player $a|20|the keypad asks pa;;@|-|ui: player $a closed the ship editor|120|pa'"'"'s editor closes;;@|inst @ goto $a DM_Door_EditShip_00 0 150||||;;@|wait 3||||;;@|inst @ use $a DM_Door_EditShip_00|scene MecanicFinal plays|30|Rusty'"'"'s farewell'
 # MeetBoss: after the gambler's talk on the desktop the possession of Berto is the task (SpecialActionActive 2): pa
 # possesses him (the possession key), hides by the metro station until the alarm the possession raised falls (as the
