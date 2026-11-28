@@ -14,6 +14,7 @@
 #include "scrap/camcontrol.h"
 #include "scrap/chartype.h"
 #include "scrap/console.h"
+#include "scrap/collisiongrid.h"
 #include "scrap/coop.h"
 #include "scrap/coord.h"
 #include "scrap/crt.h"
@@ -79,8 +80,15 @@
 #define CP_FIGHT_RANGE 8000.0f		/* test: it fires at a target this near and ahead */
 #define CP_FIGHT_MAX 64				/* test: the targets looked at */
 #define CP_AMMO_GAP 4.0				/* test: s between two ammo boxes */
+#define CP_WORLD_OUT 2000.0f		/* test: units out of that box a test player is put back */
 #define CP_WORLD_EDGE 200.0f		/* test: units a placed player keeps from the box of the level's grid of points */
-#define CP_LIFE_LOW 35				/* test: percent of its most life under which a ship takes a life box */
+#define CP_LIFE_LOW 60				/* test: percent of its most life under which a ship takes a life box */
+#define CP_HIDE_SECS 90.0			/* test: s a character low on life hides from the police at most */
+#define CP_HIDE_FAR 6000.0f			/* test: units a hiding place is from the character at least */
+#define CP_SWAP_FLOOR 3000.0f		/* test: units below such a ship a floor is looked for (a called ship's drop) */
+#define CP_SWAP_GAP 12.0
+#define CP_SWAP_SAME 90.0			/* test: s before it leaves the same ship again (none could be called instead) */
+#define CP_SHIPLESS 20.0			/* test: s on foot without the ship it asks for before it is put at a spawn */			/* test: s between two changes of a ship low on life without a life box */
 #define CP_FIGHT_USELESS 10.0		/* test: s a weapon fires at a target near ahead that loses no life: not taken again */
 #define CP_FIGHT_RED "red"			/* test: the fight list of all the red ones (or enemies) of the level */
 #define CP_POSSESS_SECS 90.0		/* test: a possession is given up after this */
@@ -96,6 +104,8 @@
 #define CP_SHIP_ITEM 1000.0f		/* test: outdoors an item this wide is a ship's (flown onto) */
 #define CP_SHIP_ASK 12.0			/* test: s it asks for a ship (the switch) before it walks */
 #define CP_ALARM_WAIT 40.0			/* test: s it waits for its alarm to fall before a use (a forbidden area keeps it on) */
+#define CP_TALK_WAIT 90.0			/* test: s it listens to its talk of a phone cab at most (one whose end was lost stays) */
+#define CP_CALL_WAIT 20.0			/* test: s it waits for a remote communication of the party to start, at most */
 #define CP_DEAF_WAIT 15.0			/* test: s it waits for its character to listen again before a use */
 #define CP_MSG_CARRY 600.0f			/* test: a messenger farther from its pack's goal is put next to it */
 #define CP_MSG_NEAR 700.0f			/* test: a messenger this near the pack's carrier is shot first */
@@ -233,7 +243,9 @@ static int Cp_FightWeapon(cEntity *e, float d, uint32_t useless) {
 	cWeaponManager *m = (cWeaponManager *)&Veh(e)->weapons;
 	const int far[] = { g_SwarmIDWeap, g_InfernoIDWeap, g_ATPCIDWeap, g_DevastatorIDWeap, g_TeslaIDWeap, g_VulcanIDWeap,
 		g_LaserIDWeap };
-	const int near[] = { g_ATPCIDWeap, g_TeslaIDWeap, g_VulcanIDWeap, g_DevastatorIDWeap, g_SwarmIDWeap, g_InfernoIDWeap,
+	/* (near no Inferno nor Devastator: their blast on a thing right ahead killed the own ship again and again, Ambush's
+	 * probe nets) */
+	const int near[] = { g_ATPCIDWeap, g_TeslaIDWeap, g_VulcanIDWeap, g_SwarmIDWeap, g_LaserIDWeap, g_LaserIDWeap,
 		g_LaserIDWeap };
 	const int *pick = d < CP_FIGHT_HIT ? near : far;
 	for (int k = 0; k < (int)(sizeof(far) / sizeof(far[0])); k++) {
@@ -280,6 +292,31 @@ static void Cp_FightUseless(int i, cEntity *t, int w, byte firing, double now) {
 	Con_Printf("coop: player %d: weapon %d does not hurt %s\n", i, w, t->name);
 }
 
+static void Cp_InWorld(vec3_t *p);
+
+/* test: player i's ship e (low on life or on the ammo that hurts) is left for a new one where the level has no box of
+ * it (the story's levels have none), as a player gets into another ship: a parked one or a called one (the own one
+ * low on life stays, Replicate.c Rep_TestOwnShip); once in CP_SWAP_GAP s; 1 when it gets out */
+static byte Cp_NewShip(int i, cEntity *e, double now, const char *why) {
+	/* only over a floor near below (out of the level, over no floor, it fell and no ship could be called for it: it
+	 * stayed on foot) */
+	vec3_t in = e->pos, down = { e->pos.x, e->pos.y - CP_SWAP_FLOOR, e->pos.z };
+	Cp_InWorld(&in);
+	/* (in the same ship again after a change: no other ship could be called here, it stays in that one) */
+	if (now - g_Coop.pl[i].swapAt < (g_Coop.pl[i].swapOf == e ? CP_SWAP_SAME : CP_SWAP_GAP) || in.x != e->pos.x ||
+		in.z != e->pos.z || !Engine_TestLine(&e->pos, &down, NULL, NULL)) {
+		return 0;
+	}
+	g_Coop.pl[i].swapAt = now;
+	g_Coop.pl[i].swapOf = e;
+	Obj_SetVel(e, &(vec3_t){ 0.0f, 0.0f, 0.0f });
+	g_Coop.pl[i].press = NETREP_IN_SWITCH;
+	g_Coop.pl[i].pressTicks = 1;
+	g_Coop.pl[i].pressPulse = 0;
+	Con_Printf("coop: player %d: no %s box: out of %s (life %.0f) for a new ship\n", i, why, e->name, (double)WLife(e)->life);
+	return 1;
+}
+
 /* test: the weapons that hurt the target are all out of ammo: player i's ship is put at the nearest ammo box of the
  * level it did not take lately (its pickup radius takes it, as a player flies through it); 1 while it goes for ammo */
 static byte Cp_FightAmmo(int i, cEntity *e, double now) {
@@ -315,7 +352,10 @@ static byte Cp_FightAmmo(int i, cEntity *e, double now) {
 		}
 	}
 	if (!box) {
-		/* every one taken lately: the oldest again next time */
+		/* every one taken lately: the oldest again next time; none at all: a new ship (its ammo) */
+		if (!g_Coop.pl[i].ammoTried[0][0]) {
+			return Cp_NewShip(i, e, now, "ammo");
+		}
 		g_Coop.pl[i].ammoTried[g_Coop.pl[i].ammoNext][0] = 0;
 		g_Coop.pl[i].ammoNext = (g_Coop.pl[i].ammoNext + 1) % CP_AMMO_TRIED;
 		return 0;
@@ -353,7 +393,9 @@ static byte Cp_FightLife(int i, cEntity *e, double now) {
 		}
 	}
 	if (!box) {
-		return 0;
+		/* no life box (the story's levels have none): out of the ship, as a player gets into a new one (a parked or a
+		 * called ship; the own one low on life is left, Replicate.c Rep_TestOwnShip) */
+		return Cp_NewShip(i, e, now, "life");
 	}
 	g_Coop.pl[i].lifeBoxAt = now;
 	e->pos = (vec3_t){ box->pos.x, box->pos.y + 200.0f, box->pos.z };
@@ -400,6 +442,41 @@ static void Cp_TestMelee(int i, NetRepInput *in, cEntity *t, float d, double now
 	}
 }
 
+/* test: player i on foot gets no ship for CP_SHIPLESS s (left a ship over a floor far below or out of the level: no
+ * place for a called ship, no parked one): put at the player spawn of the level nearest to it, as a player walks back
+ * to the streets */
+static void Cp_Shipless(int i, cEntity *e, double now) {
+	if (g_Coop.pl[i].shiplessSince <= 0.0) {
+		g_Coop.pl[i].shiplessSince = now;
+		return;
+	}
+	if (now - g_Coop.pl[i].shiplessSince < CP_SHIPLESS) {
+		return;
+	}
+	g_Coop.pl[i].shiplessSince = 0.0;
+	char name[CP_NAME], best[CP_NAME];
+	vec3_t pos, ang, at = e->pos;
+	float bestD = 0.0f;
+	best[0] = 0;
+	DummySearch_Start("DM_Player_Spawn*", 1);
+	while (DummySearch_NextEuler(name, sizeof(name), &pos, &ang)) {
+		float dx = pos.x - e->pos.x, dy = pos.y - e->pos.y, dz = pos.z - e->pos.z, d = dx * dx + dy * dy + dz * dz;
+		if ((!best[0] || d < bestD) && strcmp(name, "DM_Player_Spawn_Junkyard")) {
+			bestD = d;
+			at = pos;
+			Str_Copy(best, name, sizeof(best));
+		}
+	}
+	if (!best[0]) {
+		return;
+	}
+	Con_Printf("coop: player %d gets no ship at %.0f %.0f %.0f: put at %s\n", i, (double)e->pos.x, (double)e->pos.y,
+		(double)e->pos.z, best);
+	e->pos = (vec3_t){ at.x, at.y + 50.0f, at.z };
+	Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
+	Rep_Placed(i);
+}
+
 /* test: player i fights the nearest of its targets through its input, as a player at the keys: turns to it and fires
  * when it is ahead and near (the weapon's own shots and damage, the target's OnDeath with the member as the winner);
  * a target further than CP_FIGHT_FAR: the member is put CP_FIGHT_NEAR from it (once a second at most, as a pilot that
@@ -443,8 +520,10 @@ static void Cp_Fight(int i, NetRepInput *in, double back) {
 	if (kind == NETREP_CHAR && Entity_IsType(t, TYEN_CAR)) {
 		/* a ship to fight a ship: the switch (into the nearest parked ship, else a called one) */
 		in->buttons |= fmod(now, 2.0) < 1.0 / INSTANCE_TICK_HZ ? NETREP_IN_SWITCH : 0;
+		Cp_Shipless(i, e, now);
 		return;
 	}
+	g_Coop.pl[i].shiplessSince = 0.0;
 	if (strcmp(g_Coop.pl[i].fightAt, t->name)) {
 		Str_Copy(g_Coop.pl[i].fightAt, t->name, sizeof(g_Coop.pl[i].fightAt));
 		Con_Printf("coop: player %d fights %s (%.0f away)\n", i, t->name, (double)d);
@@ -495,7 +574,10 @@ static void Cp_Fight(int i, NetRepInput *in, double back) {
 		in->weapon = (uint8_t)(gentle ? Cp_GentleWeapon(e) : Cp_FightWeapon(e, d, g_Coop.pl[i].useless));
 		Cp_FightUseless(i, t, in->weapon, d < CP_FIGHT_RANGE && !g_Coop.pl[i].follow, now);
 		/* closer while far, else its speed (behind it, turning with it) */
-		float tv = sqrtf(v->x * v->x + v->y * v->y + v->z * v->z), want = d > near * 1.5f ? tv + 1500.0f : tv;
+		/* (too near it brakes, so the target gets ahead again: at its speed beside it the ship circled it for good,
+		 * DistractHumphrey's traffic) */
+		float tv = sqrtf(v->x * v->x + v->y * v->y + v->z * v->z), want = d > near * 1.5f ? tv + 1500.0f :
+			d < near * 0.4f && !g_Coop.pl[i].follow ? tv * 0.5f : tv;
 		in->move[0] = NetRep_QMove(Veh(e)->speed > want + 200.0f ? -1.0f : Veh(e)->speed < want ? 1.0f : 0.0f);
 		in->move[2] = NetRep_QMove(dy > 500.0f ? 0.8f : dy < -500.0f ? -0.8f : dy / 625.0f);
 	} else {
@@ -523,8 +605,8 @@ static void Cp_Fight(int i, NetRepInput *in, double back) {
 	}
 	if (now - g_Coop.pl[i].fightTold >= 5.0) {
 		g_Coop.pl[i].fightTold = now;
-		Con_Printf("coop: player %d at %s: %.0f away, yaw %.2f, its life %.0f, weapon %d, ammo %.0f\n", i, t->name,
-			(double)d, (double)dyaw, (double)WLife(t)->life, kind == NETREP_SHIP ? Veh(e)->controls.weapon : -1,
+		Con_Printf("coop: player %d (life %.0f) at %s: %.0f away, yaw %.2f, its life %.0f, weapon %d, ammo %.0f\n", i,
+			(double)WLife(e)->life, t->name, (double)d, (double)dyaw, (double)WLife(t)->life, kind == NETREP_SHIP ? Veh(e)->controls.weapon : -1,
 			kind == NETREP_SHIP ? (double)cWeaponManager_GetWeapAmmo(&Veh(e)->weapons, (uint32_t)Veh(e)->controls.weapon) : 0.0);
 	}
 }
@@ -545,6 +627,23 @@ static byte Cp_UpTo(int i) {
 	Native_ErrClear();
 	Native_Free(&v);
 	return at;
+}
+
+/* test: the variable <module>.<name> of the scripts is true (in the world's context) */
+static byte Cp_VarTrue(const char *var) {
+	char mod[CP_NAME];
+	nativeVal_t v;
+	Str_Copy(mod, var, sizeof(mod));
+	char *dot = strchr(mod, '.');
+	if (!dot) {
+		return 0;
+	}
+	*dot = 0;
+	Native_SetNone(&v);
+	byte on = Mode_ModGet(mod, dot + 1, &v) && Native_True(&v);
+	Native_ErrClear();
+	Native_Free(&v);
+	return on;
 }
 
 static void Cp_TestFight(int i, NetRepInput *in, double back) {
@@ -675,20 +774,6 @@ static byte Cp_DealLeader(char *out, int size) {
 	Native_Free(&v);
 	Native_ErrClear();
 	return ok;
-}
-
-/* test: entity e carries a MortalRace deal's baton (MortalRace.shipWithBaton) */
-static byte Cp_BatonCarrier(const cEntity *e) {
-	const char *mode = SaveVar_Get("SuperDealType");
-	nativeVal_t v;
-	if (!mode || strcmp(mode, "MortalRace")) {
-		return 0;
-	}
-	Native_SetNone(&v);
-	byte is = Mode_ModGet("MortalRace", "shipWithBaton", &v) && v.type == NV_STR && !strcmp(Native_Text(&v), e->name);
-	Native_Free(&v);
-	Native_ErrClear();
-	return is;
 }
 
 /* test: no floor within CP_AIR under entity v (DistractHumphrey's meeting point: a ship takes it, the scripts' camera
@@ -1021,8 +1106,10 @@ static byte Cp_BankerSlaps(int i, NetRepInput *in, cEntity *e, cEntity **all, in
 	if (!a || !a->cls || strcmp(a->cls->name, "BankDirector")) {
 		return 0;
 	}
-	for (int k = 0; k < n && !t; k++) {
-		if (Entity_IsType(all[k], TYEN_WALKCHAR) && WChar(all[k])->money > 0) {
+	/* the poorest one first, as the mission's money bar shows it going down (TalkToMayor: Corruptus, not Porkins among
+	 * his sentinels, whose money only refills Corruptus) */
+	for (int k = 0; k < n; k++) {
+		if (Entity_IsType(all[k], TYEN_WALKCHAR) && WChar(all[k])->money > 0 && (!t || WChar(all[k])->money < WChar(t)->money)) {
 			t = all[k];
 		}
 	}
@@ -1031,7 +1118,8 @@ static byte Cp_BankerSlaps(int i, NetRepInput *in, cEntity *e, cEntity **all, in
 	}
 	if (now - g_Coop.pl[i].autoTold >= 5.0) {
 		g_Coop.pl[i].autoTold = now;
-		Con_Printf("coop: player %d (auto) robs %s (money %d, %.0f away, its arrow on %s)\n", i, t->name, WChar(t)->money,
+		Con_Printf("coop: player %d (auto, life %.0f) robs %s (money %d, %.0f away, its arrow on %s)\n", i, (double)WLife(e)->life,
+			t->name, WChar(t)->money,
 			(double)sqrtf((t->pos.x - e->pos.x) * (t->pos.x - e->pos.x) + (t->pos.z - e->pos.z) * (t->pos.z - e->pos.z)),
 			WChar_Victim(e) ? WChar_Victim(e)->name : "nothing");
 	}
@@ -1154,11 +1242,58 @@ static byte Cp_NITalk(int i) {
 	nativeVal_t v;
 	Native_SetNone(&v);
 	int was = Players_Enter(i);
-	byte on = Mode_ModGet("Speech", "TalkNI", &v) && v.type != NV_NONE;
+	/* (a member's own empty list is no talk: a player that never talked has [] there) */
+	byte on = Mode_ModGet("Speech", "TalkNI", &v) && Native_True(&v);
 	Players_Leave(was);
+	if (!on) {
+		g_Coop.pl[i].talkSince = 0.0;
+	} else if (g_Coop.pl[i].talkSince < 0.0) {
+		on = 0;
+	} else if (g_Coop.pl[i].talkSince == 0.0) {
+		g_Coop.pl[i].talkSince = Instance_Time();
+	} else if (Instance_Time() - g_Coop.pl[i].talkSince >= CP_TALK_WAIT) {
+		/* a talk whose end never came (it stays in the list): it plays on, as a player whose talk hangs (-1: given up
+		 * until the list is empty) */
+		nativeVal_t r;
+		Native_SetNone(&r);
+		Mode_Repr(&v, &r);
+		Con_Printf("coop: player %d (auto): its talk %.200s did not end in %.0f s: it plays on\n", i,
+			r.type == NV_STR ? Native_Text(&r) : "?", CP_TALK_WAIT);
+		Native_Free(&r);
+		g_Coop.pl[i].talkSince = -1.0;
+		on = 0;
+	}
 	Native_Free(&v);
 	Native_ErrClear();
 	return on;
+}
+
+/* test: a remote communication of player i's party with a function after it waits to start (Speech.RemoteCom: it
+ * starts only while nobody talks to the player; a use of a character every few seconds kept TalkToMayor's call of the
+ * mayor from starting, and its end is the next step), CP_CALL_WAIT s at most: 1 while it waits, as a player waits for
+ * the call it hears */
+static byte Cp_CallWaits(int i, double now) {
+	nativeVal_t v, first, after;
+	Native_SetNone(&v);
+	Native_SetNone(&first);
+	Native_SetNone(&after);
+	int was = Players_Enter(i);
+	/* (only a call with a function after it: the story goes on at its end; a taunt has none) */
+	byte on = Mode_ModGet("Speech", "RemoteCom", &v) && Native_True(&v) && Native_SeqItem(&v, 0, &first) &&
+		Native_SeqItem(&first, 2, &after) && Native_True(&after);
+	Players_Leave(was);
+	Native_Free(&after);
+	Native_Free(&first);
+	Native_Free(&v);
+	Native_ErrClear();
+	if (!on) {
+		g_Coop.pl[i].callSince = 0.0;
+		return 0;
+	}
+	if (g_Coop.pl[i].callSince <= 0.0) {
+		g_Coop.pl[i].callSince = now;
+	}
+	return now - g_Coop.pl[i].callSince < CP_CALL_WAIT;
 }
 
 /* test: the mission waits for the player to board (Parking.SwitchVehicleMissionCallback: GetDataPart1, the super
@@ -1171,14 +1306,139 @@ static byte Cp_WaitsForShip(void) {
 	return set;
 }
 
+/* test: door t is one a gatekeeper guards (GateKeeper.GKDoors) whose foe type does not take the class of player e: the
+ * gatekeeper refuses it, as single player's player hears (WhoIsDeepThroat: only D-Tritus' group to the boss room) */
+static byte Cp_GateRefuses(cEntity *e, cEntity *t) {
+	nativeVal_t name, key, gks, gc, foe, ctrl, empty;
+	char *cls = NULL;
+	if (!Entity_VarS(e, "ActCtrl", &cls, 0) || !cls) {
+		return 0;
+	}
+	Native_SetStr(&name, t->name);
+	Native_SetNone(&key);
+	Native_SetNone(&gks);
+	Native_SetNone(&gc);
+	Native_SetNone(&foe);
+	Native_SetEmpty(&empty, NV_TUPLE);
+	Native_SetStr(&ctrl, cls);
+	byte refuses = Mode_HasKey("GateKeeper", "GKDoors", 1, &name) > 0 && Mode_G("GateKeeper", "GKDoors", &gks) &&
+		Mode_Sub(&gks, &name, &key) && (Native_Free(&gks), Mode_G("GateKeeper", "GateKeepers", &gks)) &&
+		Mode_Sub(&gks, &key, &gc) && Mode_VObj(&gc, "FoeType", &foe) && Mode_Cmp(&foe, "!=", &empty) > 0 &&
+		Mode_In(&foe, &ctrl) == 0;
+	Native_ErrClear();
+	Native_Free(&name);
+	Native_Free(&key);
+	Native_Free(&gks);
+	Native_Free(&gc);
+	Native_Free(&foe);
+	Native_Free(&ctrl);
+	Native_Free(&empty);
+	return refuses;
+}
+
+/* test: the nearest conversor of the level (DM_Conversion_Point*), NULL for none */
+static cEntity *Cp_Conversor(const cEntity *e) {
+	cEntity *best = NULL;
+	float bestD = 0.0f;
+	for (cEntity *v = cWorld_GetFirstEntity(g_pWorld); v; v = cEntity_Next(v)) {
+		float dx = v->pos.x - e->pos.x, dz = v->pos.z - e->pos.z, d = dx * dx + dz * dz;
+		if (!strncmp(v->name, "DM_Conversion_Point", 19) && Entity_IsType(v, TYEN_WITH_LIFE) && (!best || d < bestD)) {
+			best = v;
+			bestD = d;
+		}
+	}
+	return best;
+}
+
+/* test: player i's character e low on life (CP_LIFE_LOW percent of the most it had) while the police is after it, the
+ * party's last living member, hides as a player runs off: at a player spawn of the level far from it (put there, as a
+ * walker that knows the way) until its alarm falls, CP_HIDE_SECS at most; 1 while it hides */
+static byte Cp_Hide(int i, cEntity *e, double now) {
+	const cAlarm *al = Players_Alarm(i);
+	float life = WLife(e)->life;
+	if (g_Coop.pl[i].lifeOf != e || life > g_Coop.pl[i].lifeTop) {
+		g_Coop.pl[i].lifeOf = e;
+		g_Coop.pl[i].lifeTop = life;
+	}
+	if (g_Coop.pl[i].hideSince > 0.0) {
+		if (al && al->on && now - g_Coop.pl[i].hideSince < CP_HIDE_SECS) {
+			return 1;
+		}
+		Con_Printf("coop: player %d (auto) comes out (alarm %s)\n", i, al && al->on ? "on" : "off");
+		g_Coop.pl[i].hideSince = 0.0;
+		g_Coop.pl[i].lifeTop = life;
+		return 0;
+	}
+	if (!al || !al->on || al->locked || (al->hasGuaranteed && al->notGuaranteed) || life * 100.0f >= g_Coop.pl[i].lifeTop * CP_LIFE_LOW) {
+		return 0;
+	}
+	/* only the party's last living member hides (its death would fail the mission; another member's death is no loss
+	 * and its hiding broke off TalkToMayor's robbery) */
+	for (int k = 0; k < PLAYERS_MAX; k++) {
+		if (k != i && Rep_PlayerConn(k) >= 0 && !Rep_PlayerDead(k) && Players_Get(k)) {
+			return 0;
+		}
+	}
+	char name[CP_NAME], best[CP_NAME];
+	vec3_t pos, ang, at = e->pos;
+	float bestD = CP_HIDE_FAR * CP_HIDE_FAR;
+	best[0] = 0;
+	DummySearch_Start("DM_Player_Spawn*", 1);
+	while (DummySearch_NextEuler(name, sizeof(name), &pos, &ang)) {
+		float dx = pos.x - e->pos.x, dz = pos.z - e->pos.z, d = dx * dx + dz * dz;
+		if (d > bestD && strcmp(name, "DM_Player_Spawn_Junkyard")) {
+			bestD = d;
+			at = pos;
+			Str_Copy(best, name, sizeof(best));
+		}
+	}
+	if (!best[0]) {
+		return 0;
+	}
+	g_Coop.pl[i].hideSince = now;
+	e->pos = (vec3_t){ at.x, at.y + 50.0f, at.z };
+	Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
+	Rep_Placed(i);
+	Con_Printf("coop: player %d (auto): life %.0f of %.0f with the police after it: hides at %s\n", i, (double)life,
+		(double)g_Coop.pl[i].lifeTop, best);
+	return 1;
+}
+
+/* test: the member whose ship carries the baton of the mission MortalRace or of a MortalRace deal (the race counts
+ * that ship's checkpoints), -1 for none or a racer */
+static int Cp_BatonCarrier(void) {
+	nativeVal_t v;
+	const char *lib = SaveVar_Get("Mission.Library"), *mode = SaveVar_Get("SuperDealType");
+	if (!lib || (strcmp(lib, "Mission_MortalRace") && (strncmp(lib, "SuperDeal_", 10) || !mode || strcmp(mode, "MortalRace")))) {
+		return -1;
+	}
+	Native_SetNone(&v);
+	cEntity *ship = Mode_ModGet("MortalRace", "shipWithBaton", &v) && v.type == NV_STR && Native_Text(&v)[0] ?
+		World_FindEntity(Native_Text(&v)) : NULL;
+	Native_Free(&v);
+	Native_ErrClear();
+	return ship ? Players_Of(ship) : -1;
+}
+
 /* test: player i plays the mission's targets on its own: fights the ones to fight, flies a race of RaceMaker, else
  * goes to the target (out of its ship) and uses its arrow, again every CP_AUTO_GAP s while no talk plays; a green ship
  * of the mission is escorted as a player does: the red ones near it fought first, else it stays with it (the helper
  * too) */
+/* test: player i's automatic player waits (why), told every 10 s */
+static void Cp_AutoWaits(int i, double now, const char *why) {
+	if (now - g_Coop.pl[i].waitTold >= 10.0) {
+		g_Coop.pl[i].waitTold = now;
+		Con_Printf("coop: player %d (auto) waits: %s\n", i, why);
+	}
+}
+
 static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	cEntity *e = Players_Get(i), *all[CP_FIGHT_MAX];
 	int kind = NetPl_Kind(e);
 	if (!kind || Coop_Holds(i)) {
+		if (kind) {
+			Cp_AutoWaits(i, Instance_Time(), g_Coop.inScene ? "a scene" : "held (menu, Sputnik or a hold)");
+		}
 		return;
 	}
 	if (g_Coop.pl[i].tough && Entity_IsType(e, TYEN_WITH_LIFE)) {
@@ -1189,12 +1449,20 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		/* a conversation of its own plays: it listens (single player's input stops there), its next use CP_AUTO_GAP after
 		 * it (a use between two lines started BeatPickus' talk with Traitorius again) */
 		g_Coop.pl[i].autoSince = now;
+		Cp_AutoWaits(i, now, "its conversation");
 		return;
 	}
 	if (Cp_NITalk(i) || (g_Coop.pl[i].usedAt > 0.0 && now - g_Coop.pl[i].usedAt < CP_USE_HOLD)) {
+		Cp_AutoWaits(i, now, Cp_NITalk(i) ? "its phone talk (Speech.TalkNI)" : "after its use");
 		/* its talk of a phone cab plays, or may start after its use: it listens, as the single player's talk holds its
 		 * input (a boarding during MeetBerto's call left the talk's end on a ship: AutoSelect, the call's callback and
 		 * the talk's end lost) */
+		g_Coop.pl[i].autoSince = now;
+		return;
+	}
+	/* (not while it walks a follower somewhere: TalkToBoss' human stayed behind at the hiding place) */
+	if (kind == NETREP_CHAR && !g_Coop.pl[i].walk && Cp_Hide(i, e, now)) {
+		Cp_AutoWaits(i, now, "it hides from the police");
 		g_Coop.pl[i].autoSince = now;
 		return;
 	}
@@ -1211,6 +1479,22 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 			Con_Printf("coop: player %d (auto) goes onto %s (the waypoint)\n", i, wp->name);
 			Travel_TestGoto(i, wp->name, 0.0f, 0.0f);
 		}
+		return;
+	}
+	/* MortalRace (the mission or a deal): the member with the baton races (any member may take it up: a helper flown
+	 * over it where a member died), the others keep the racers off it */
+	int carrier = g_Coop.pl[i].autoOn ? Cp_BatonCarrier() : -1;
+	if (carrier == i) {
+		if (kind == NETREP_SHIP) {
+			Cp_TestRace(i);
+		} else {
+			in->buttons |= pulse ? NETREP_IN_SWITCH : 0;
+		}
+		return;
+	}
+	if (carrier >= 0) {
+		Str_Copy(g_Coop.pl[i].fightList, "@Race", sizeof(g_Coop.pl[i].fightList));
+		Cp_TestFight(i, in, back);
 		return;
 	}
 	/* a messenger plays the pack's game before the fights (the messengers attack the one that carries the pack) */
@@ -1231,12 +1515,6 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	if (deal && !dealItem && g_Coop.pl[i].autoOn != 2 && Cp_DealLeader(leader, sizeof(leader))) {
 		Str_Copy(g_Coop.pl[i].fightList, leader, sizeof(g_Coop.pl[i].fightList));
 		Cp_TestFight(i, in, back);
-		return;
-	}
-	/* a helper that took a MortalRace deal's baton (flown over it where a member died) races with it: only the
-	 * carrier's checkpoints count */
-	if (deal && g_Coop.pl[i].autoOn == 2 && kind == NETREP_SHIP && Cp_BatonCarrier(e) && World_FindEntity(CP_CHECKPOINT)) {
-		Cp_TestRace(i);
 		return;
 	}
 	byte other = Cp_FightTargets("", all, 1, 0) || arrow || dealItem;
@@ -1274,7 +1552,20 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	if (g_Coop.pl[i].autoOn != 2 && Cp_BankerSlaps(i, in, e, rob, nr, now)) {
 		return;
 	}
+	/* (of several, first one that no other member plays now, as players split up: GetDataPart2's three desktops with
+	 * eight members, two took two of them again and again) */
 	cEntity *t = g_Coop.pl[i].autoOn == 2 ? escort : nt ? all[g_Coop.pl[i].autoTurn % nt] : NULL;
+	for (int k = 0; g_Coop.pl[i].autoOn != 2 && nt > 1 && k < nt; k++) {
+		cEntity *c = all[(g_Coop.pl[i].autoTurn + k) % nt];
+		int j = 0;
+		while (j < PLAYERS_MAX && (j == i || !g_Coop.pl[j].autoOn || strcmp(g_Coop.pl[j].autoAt, c->name))) {
+			j++;
+		}
+		if (j == PLAYERS_MAX) {
+			t = c;
+			break;
+		}
+	}
 	/* else the nearest one the scripts marked with the mission arrow */
 	if (!t) {
 		t = Cp_ArrowTarget(e);
@@ -1329,6 +1620,19 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		Str_Copy(g_Coop.pl[i].fightList, g_Coop.pl[i].autoList, sizeof(g_Coop.pl[i].fightList));
 		Cp_TestFight(i, in, back);
 		return;
+	}
+	/* a door whose gatekeeper refuses its class: the conversor first (the class its client picks), as single player
+	 * does after the gatekeeper's no */
+	byte toConv = 0;
+	if (kind == NETREP_CHAR && Cp_GateRefuses(e, t)) {
+		cEntity *conv = Cp_Conversor(e);
+		if (conv) {
+			if (strcmp(g_Coop.pl[i].autoAt, conv->name)) {
+				Con_Printf("coop: player %d (auto): the gatekeeper of %s refuses its class: the conversor\n", i, t->name);
+			}
+			t = conv;
+			toConv = 1;
+		}
 	}
 	if (strcmp(g_Coop.pl[i].autoAt, t->name) && now - g_Coop.pl[i].autoTold >= 10.0) {
 		g_Coop.pl[i].autoTold = now;
@@ -1396,6 +1700,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 			g_Coop.pl[i].deafSince = now;
 		}
 		if (now - g_Coop.pl[i].deafSince < CP_DEAF_WAIT) {
+			Cp_AutoWaits(i, now, "its character does not listen");
 			g_Coop.pl[i].autoUse = 0.0;
 			return;
 		}
@@ -1405,10 +1710,11 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	/* a phone cab, a desktop or a character to talk to while the police is after it: it waits for the alarm to fall, as
 	 * the single player does after the call's "the police is still after you" (PhoneCab.UseAudioCom, the missions'
 	 * UsePhoneCab; ApologizeMayor's mayor only warns while the alarm of a stapler's death is on), CP_ALARM_WAIT s at most
-	 * (a forbidden area keeps it on until the talk) */
+	 * (a forbidden area keeps it on until the talk); not in a guarded area its character is not let into (GuaranteedChars
+	 * without its class: ApologizeMayor's town hall, the alarm falls only after the mayor's talk) */
 	char *fn = NULL;
 	const cAlarm *al = Players_Alarm(i);
-	if (al && al->on && Entity_VarS(t, "UseFunc", &fn, 0) && fn && (strstr(fn, "Phone") || strstr(fn, "AudioCom") ||
+	if (al && al->on && !(al->hasGuaranteed && al->notGuaranteed) && Entity_VarS(t, "UseFunc", &fn, 0) && fn && (strstr(fn, "Phone") || strstr(fn, "AudioCom") ||
 		strstr(fn, "Desktop") || strstr(fn, "Speech")) &&
 		(g_Coop.pl[i].alarmSince <= 0.0 || now - g_Coop.pl[i].alarmSince < CP_ALARM_WAIT)) {
 		if (g_Coop.pl[i].alarmSince <= 0.0) {
@@ -1424,6 +1730,11 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	if (!al || !al->on) {
 		g_Coop.pl[i].alarmSince = 0.0;
 	}
+	if (Cp_CallWaits(i, now)) {
+		Cp_AutoWaits(i, now, "the party's remote communication (Speech.RemoteCom)");
+		g_Coop.pl[i].autoUse = 0.0;
+		return;
+	}
 	if (g_Coop.pl[i].autoUse > 0.0 && now >= g_Coop.pl[i].autoUse) {
 		/* the use of its arrow, as the test line use (the option its client chose) */
 		g_Coop.pl[i].autoUse = 0.0;
@@ -1431,10 +1742,12 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		cEntity *v = WChar_Victim(e);
 		if (WLife(t)->arrow.canPhoto && v && v != t) {
 			/* its arrow on another thing near it (CatchTrurl's map by the conversor: the photo's button entered the
-			 * conversor): to the side of the target away from that thing, then the photo again */
-			float dx = t->pos.x - v->pos.x, dz = t->pos.z - v->pos.z, d = sqrtf(dx * dx + dz * dz);
+			 * conversor): to the side of the target away from that thing, then the photo again; at each try the next of
+			 * eight sides (BankersCombat with eight members: a member's parked ship on a plan kept the arrow from one side) */
+			float dx = t->pos.x - v->pos.x, dz = t->pos.z - v->pos.z;
+			float a = atan2f(dx, dz) + (float)((g_Coop.pl[i].autoTurn - 1) % 8) * (float)M_PI_4;
 			Con_Printf("coop: player %d (auto) has its arrow on %s, not on %s: goes round it\n", i, v->name, t->name);
-			Travel_TestGoto(i, t->name, d > 1.0f ? dx / d * 250.0f : 250.0f, d > 1.0f ? dz / d * 250.0f : 0.0f);
+			Travel_TestGoto(i, t->name, sinf(a) * 250.0f, cosf(a) * 250.0f);
 			g_Coop.pl[i].autoUse = now + 1.0;
 			return;
 		}
@@ -1461,7 +1774,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	Str_Copy(g_Coop.pl[i].autoAt, t->name, sizeof(g_Coop.pl[i].autoAt));
 	g_Coop.pl[i].autoSince = now;
 	/* a target without a use or a photo (the arrow over an item to take) is walked onto */
-	byte use = WLife(t)->arrow.canUse || WLife(t)->arrow.canPhoto;
+	byte use = toConv || WLife(t)->arrow.canUse || WLife(t)->arrow.canPhoto;
 	g_Coop.pl[i].autoUse = use ? now + 2.0 : 0.0;
 	float dx = 0.0f, dz = 0.0f;
 	if (use) {
@@ -1497,9 +1810,37 @@ static void Cp_TestPossess(int i, NetRepInput *in) {
 	}
 }
 
+byte Coop_TestOwnShip(int i) {
+	return i >= 0 && i < PLAYERS_MAX && (g_Coop.pl[i].autoOn || g_Coop.pl[i].fight);
+}
+
+/* test: a test player's entity that flew or was pushed out of the box of the level's grid (a fight's chase: no floor
+ * and no place for a ship there, the traffic AI took its camera far outside) is put back at the box's edge, as a pilot
+ * turns back at the level's border */
+static void Cp_BackInWorld(int i) {
+	cEntity *e = Players_Get(i);
+	if (!e || !NetPl_Kind(e)) {
+		return;
+	}
+	vec3_t in = e->pos;
+	Cp_InWorld(&in);
+	float dx = in.x - e->pos.x, dy = in.y - e->pos.y, dz = in.z - e->pos.z;
+	if (dx * dx + dy * dy + dz * dz < CP_WORLD_OUT * CP_WORLD_OUT) {
+		return;
+	}
+	Con_Printf("coop: player %d out of the level at %.0f %.0f %.0f: back at its edge\n", i, (double)e->pos.x, (double)e->pos.y,
+		(double)e->pos.z);
+	e->pos = in;
+	Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
+	Rep_Placed(i);
+}
+
 void Coop_TestInput(int i, NetRepInput *in, double back) {
 	if (i < 0 || i >= PLAYERS_MAX) {
 		return;
+	}
+	if (g_Coop.pl[i].autoOn || g_Coop.pl[i].fight) {
+		Cp_BackInWorld(i);
 	}
 	if (g_Coop.pl[i].possess[0]) {
 		Cp_TestPossess(i, in);
@@ -1507,7 +1848,7 @@ void Coop_TestInput(int i, NetRepInput *in, double back) {
 	if (g_Coop.pl[i].race > 0.0f) {
 		Cp_TestRace(i);
 	}
-	if (g_Coop.pl[i].fight) {
+	if (g_Coop.pl[i].fight && (!g_Coop.pl[i].fightWhile[0] || Cp_VarTrue(g_Coop.pl[i].fightWhile))) {
 		Cp_TestFight(i, in, back);
 	} else if (g_Coop.pl[i].autoOn) {
 		Cp_TestAuto(i, in, back);
@@ -1613,13 +1954,18 @@ byte Coop_Command(const char *line) {
 		return 1;
 	}
 	if (sscanf(line, "show %63s", name) == 1 && strchr(name, '.')) {
-		/* a variable of a module of the scripts */
+		/* a variable of a module of the scripts (of player k's context: "show <var> <k>") */
 		nativeVal_t v, r;
 		char *dot = strchr(name, '.');
+		int k = -1;
+		sscanf(line, "show %*s %d", &k);
 		*dot = 0;
 		Native_SetNone(&v);
 		Native_SetNone(&r);
-		if (Mode_ModGet(name, dot + 1, &v)) {
+		int was = Players_Enter(k >= 0 && k < PLAYERS_MAX ? k : PLAYERS_NONE);
+		byte got = Mode_ModGet(name, dot + 1, &v);
+		Players_Leave(was);
+		if (got) {
 			Mode_Repr(&v, &r);
 			Con_Printf("coop: %s.%s = %.200s\n", name, dot + 1, r.type == NV_STR ? Native_Text(&r) : "?");
 		} else {
@@ -1737,6 +2083,13 @@ byte Coop_Command(const char *line) {
 		Con_Printf("coop: player %d holds its fire while %s is at %d\n", i, name, pct);
 		return 1;
 	}
+	if (sscanf(line, "while %d %63s", &i, name) == 2 && i >= 0 && i < PLAYERS_MAX) {
+		/* its fights only while the variable is true (DistractHumphrey: while the round counts the ships, its death
+		 * callback set; after a lost round its automatic player flies to the meeting point again) */
+		Str_Copy(g_Coop.pl[i].fightWhile, strcmp(name, "0") ? name : "", sizeof(g_Coop.pl[i].fightWhile));
+		Con_Printf("coop: player %d fights only while %s\n", i, name);
+		return 1;
+	}
 	if (sscanf(line, "spare %d %d", &i, &pct) == 2 && i >= 0 && i < PLAYERS_MAX) {
 		g_Coop.pl[i].spare = pct;
 		Con_Printf("coop: player %d spares a ship under %d%% of its life\n", i, pct);
@@ -1780,7 +2133,10 @@ byte Coop_Command(const char *line) {
 			}
 		}
 		if (best) {
-			Travel_TestGoto(i, best->name, 0.0f, 250.0f);
+			/* on a side with a floor (beside the hidden human of TalkToBoss the member fell to its death) */
+			float dx, dz;
+			Cp_Approach(e, best, 250.0f, &dx, &dz);
+			Travel_TestGoto(i, best->name, dx, dz);
 			Travel_TestUse(i, best->name, "");
 		} else {
 			Con_Printf("coop: no %s for player %d\n", name, i);

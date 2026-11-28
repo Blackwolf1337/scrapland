@@ -301,6 +301,21 @@ static void Main_DrawScorer(int id, const char *mode) {
 	} else if (!strcmp(mode, "Inactive")) {
 		Main_MovieScorer(id);
 	}
+	/* not in the original: on a -mp2 coop instance the world's HUD is the party's, so its redraw (a mission's scorer
+	 * gone: DistractHumphrey's StopMission in a ship's death callback) redraws each member's HUD model too, as its ship
+	 * or its character has it (not while a scene or a menu holds it); else a timer of the old one there runs on and
+	 * fires (TimeExpired of a stopped round) */
+	/* (whatever the world's own action set is: an instance has no player of its own, its set is often Inactive) */
+	if (!id && g_PresHud && Coop_On() && Players_Current() == PLAYERS_NONE) {
+		for (int i = 0; i < PLAYERS_MAX; i++) {
+			cEntity *e = Pres_HudMade(i) && !Coop_Holds(i) ? Players_Get(i) : NULL;
+			if (e) {
+				int was = Players_Enter(i);
+				Main_DrawScorer(0, Entity_IsType(e, TYEN_CAR) ? "Racer" : "Walk");
+				Players_Leave(was);
+			}
+		}
+	}
 }
 
 /* Init(id): the menu opens: in a game the single or multiplayer menu, else the main menu */

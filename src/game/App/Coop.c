@@ -193,11 +193,16 @@ void Coop_LevelChar(const char *level) {
 }
 
 void Coop_EnterChar(int i) {
-	if (Coop_On() && g_Instance && g_Mp2 && g_Coop.levelChar[0]) {
+	if (!Coop_On() || !g_Instance || !g_Mp2 || i < 0 || i >= PLAYERS_MAX) {
+		return;
+	}
+	if (g_Coop.levelChar[0]) {
 		Con_Printf("coop: player %d enters as %s, the character the level's scripts made the player\n", i,
 			g_Coop.levelChar);
 		Faction_SetChar(i, g_Coop.levelChar);
 	}
+	const char *cls = Faction_CharClass(i);
+	Str_Copy(g_Coop.pl[i].entryChar, cls ? cls : "", sizeof(g_Coop.pl[i].entryChar));
 }
 
 void Coop_SetChar(const char *cls) {
@@ -737,9 +742,17 @@ static void Cp_Reset(const char *map) {
 	Travel_SendCoord(buf, 1);
 	Con_Printf("coop: the level again (QLoad %s): the instance starts again for its members\n", map);
 	for (int i = 0; i < PLAYERS_MAX; i++) {
-		if (Rep_PlayerConn(i) >= 0) {
-			Travel_Go(i, Instance_Level(), spawn ? spawn : "", "", 0);
+		if (Rep_PlayerConn(i) < 0) {
+			continue;
 		}
+		/* with the character it came in with, as single player's restart loads the level's start (TalkToMayor's banker
+		 * of a lost try died again at once at every start) */
+		const char *cls = Faction_CharClass(i);
+		if (g_Coop.pl[i].entryChar[0] && (!cls || strcmp(cls, g_Coop.pl[i].entryChar))) {
+			Con_Printf("coop: player %d starts again as %s\n", i, g_Coop.pl[i].entryChar);
+			Faction_SetChar(i, g_Coop.pl[i].entryChar);
+		}
+		Travel_Go(i, Instance_Level(), spawn ? spawn : "", "", 0);
 	}
 }
 
@@ -865,20 +878,25 @@ void Coop_Died(int i, cEntity *e) {
 	if (!Coop_On() || g_Coop.partyDead) {
 		return;
 	}
-	/* a super deal's mode hears every member's death (a member that carried the baton dropped it; it was lost with
-	 * him) */
-	byte deal = Cp_DealDeathHook();
-	for (int k = 0; !deal && k < PLAYERS_MAX; k++) {
+	/* a mission of rules.def's memberdeath list or a super deal's mode that drops the baton or the flag (a member that
+	 * carried it dropped it; it was lost with him): its hook is each member's death, never the party's */
+	const char *mis = SaveVar_Get("Mission.Library");
+	byte deal = Cp_DealDeathHook(), member = deal || (mis && Party_RuleHas("memberdeath", mis));
+	for (int k = 0; !member && k < PLAYERS_MAX; k++) {
 		if (k != i && Rep_PlayerConn(k) >= 0 && !Rep_PlayerDead(k) && Players_Get(k)) {
 			return;
 		}
 	}
 	/* the party died: the single player's death (the mission's hook, else the end of the game: Coop_MissionFailed) */
-	Con_Printf(deal ? "coop: player %d died in the super deal\n" : "coop: every member here died (player %d last)\n", i);
+	if (member) {
+		Con_Printf(deal ? "coop: player %d died in the super deal\n" : "coop: player %d died: the mission's death hook for the member\n", i);
+	} else {
+		Con_Printf("coop: every member here died (player %d last)\n", i);
+	}
 	nativeVal_t a[2];
 	Native_SetStr(&a[0], e->name);
 	Native_SetStr(&a[1], "");
-	g_Coop.partyDead = 1;
+	g_Coop.partyDead = member ? 2 : 1;
 	int was = Players_Enter(i);
 	if (!Mode_Import("Chars") || !PORT_CALL(Chars, MainCharDeath, NULL, "vv", &a[0], &a[1])) {
 		Native_ErrPrint();
@@ -890,7 +908,11 @@ void Coop_Died(int i, cEntity *e) {
 }
 
 byte Coop_PartyDeath(void) {
-	return g_Coop.partyDead;
+	return g_Coop.partyDead != 0;
+}
+
+byte Coop_MemberDeath(void) {
+	return g_Coop.partyDead == 2;
 }
 
 byte Coop_MissionFailed(void) {

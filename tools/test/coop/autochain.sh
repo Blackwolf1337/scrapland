@@ -59,10 +59,7 @@ endsteps() {
 		echo "AB|inst AB switch \$a|player \$a into|30|pa gets into a ship"
 		echo "AB|-|player \$a into a ship: Parking.SwitchVehicleMissionCallback|10|the boarding's mission callback: the boss comes (any time)"
 		echo "AB|inst AB switch \$b||||"
-		# no member takes damage: a death of the whole party heals the boss (single player's rule), and the automatic
-		# players died faster than their weapons took its shield (the chain's test help, as CHAP_TOUGH)
-		echo "AB|inst AB tough \$a 1||||"
-		echo "AB|inst AB tough \$b 1||||"
+		# (the members take damage: a death of the whole party heals the boss, single player's rule)
 		echo "AB|wait 5||||"
 		echo "AB|inst AB show MapFinalFight.bossName|bossName = '|10|the boss is there"
 		echo "AB|inst AB fight \$a MapFinalFight.bossName|player \$a fights MapFinalFight.bossName|5|pa fights the boss"

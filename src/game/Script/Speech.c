@@ -1175,7 +1175,12 @@ static byte Sp_ForceRemoteComInternal(const nativeVal_t *text, const nativeVal_t
 /* RemoteComunication(...): the communication when one may start now (DoRemote); its result */
 static int Sp_RemoteComunication(const nativeVal_t *text, const nativeVal_t *head, const nativeVal_t *index,
 	const nativeVal_t *after, const nativeVal_t *params) {
+	/* not in the original: on a coop instance the check is the one of the member that hears it (its own talk, its
+	 * character; the world's context has no talk: a call cut the mission member's phone talk of GetDataPart3 and its
+	 * end never came) */
+	Coop_RemoteCom(1);
 	int doit = Sp_DoRemote();
+	Coop_RemoteCom(0);
 	if (doit > 0 && !Sp_ForceRemoteComInternal(text, head, index, after, params)) {
 		return -1;
 	}

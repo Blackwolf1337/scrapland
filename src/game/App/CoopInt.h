@@ -128,6 +128,10 @@ typedef struct CoopState {
 		int ammoNext;
 		double ammoAt;				/* when it was put at a box last */
 		double lifeBoxAt;			/* when it was put at a life box last */
+		double shiplessSince;		/* since when it asks for a ship it does not get (0 none) */
+		char entryChar[64];			/* the class it came into the level with (a failed mission's restart gives it back) */
+		double swapAt;				/* when it left a ship low on life for a new one last */
+		const struct cEntity *swapOf;	/* that ship (compared only: the switch again while it is still in it) */
 		int lifeWeap;				/* the weapon of the watch of the target's life (-1 none) */
 		float lifeMark;				/* the target's life when that watch began */
 		double lifeSince;			/* when */
@@ -138,12 +142,20 @@ typedef struct CoopState {
 		char autoList[CP_NAME];		/* what it fights when the mission shows nothing to do ("" nothing; as fightList) */
 		double autoSince, autoUse;	/* when, when it uses it (0 done) */
 		double alarmSince, deafSince;	/* test: since when it waits before a use: its alarm, its deaf character (0 none) */
+		double hideSince;			/* test: since when its character hides from the police (0 none) */
+		float lifeTop;				/* test: the most life its character had (characters have no MaxLife) */
+		const struct cEntity *lifeOf;	/* test: the character of lifeTop (compared only) */
 		double autoTold;			/* when its new target was told last */
+		double waitTold;			/* when its wait was told last */
+		double callSince;			/* test: since when the party's remote communication waits (0 none) */
+		double talkSince;			/* test: since when its talk of a phone cab plays (0 none) */
 		int autoTurn;				/* its uses so far: the next of several targets */
 		uint16_t purseJoined;		/* the join whose money is the party's purse (Cp_Purse) */
 		int purse;					/* the purse it got last */
 		char upTo[CP_NAME];			/* test: its fights hold fire while this variable of the scripts is at upToMax ("" off) */
 		int upToMax;
+		char fightWhile[CP_NAME];	/* test: its fights only while this variable of the scripts is true, else its automatic
+									 * player plays ("" always) */
 		double talkUntil;			/* a conversation of its own plays until then (instance time) */
 		vec3_t autoItemAt;			/* where the item it went onto last was */
 		char walkWho[CP_NAME];		/* test: the one follower its walk waits for ("" any) */
@@ -172,7 +184,8 @@ typedef struct CoopState {
 	int remote;						/* a remote communication of the scripts is told (Coop_RemoteCom, nested) */
 	int sceneWas;					/* the context before the scene's member entered for the scene's end */
 	int remoteWas;					/* the context before it */
-	byte partyDead;					/* every member here died: the single player's death runs (Coop_Died) */
+	byte partyDead;					/* the single player's death runs (Coop_Died): 1 every member here died, 2 a member's
+									 * death in a mission of rules.def's memberdeath */
 	char gone[CP_GONE][CP_NAME];	/* the entities the level's start deleted (the mission's removals), for the clients */
 	int ngone;
 	int starting;					/* the level's Init runs (Coop_StandIn, nested) */

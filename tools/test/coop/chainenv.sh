@@ -6,11 +6,9 @@ export AUTO_PRE_Mission_IgorCombat='switch $a;switch $b' AUTO_A_Mission_IgorComb
 export AUTO_A_Mission_Massacre="1 @Traffic" AUTO_B_Mission_Massacre="2 @Traffic"
 export AUTO_PRE_Mission_BankersCombat='switch $a;switch $b' AUTO_B_Mission_BankersCombat='2 red'
 export AUTO_PRE_Mission_BankersCTF='switch $a;switch $b;waypoint $a 1' AUTO_B_Mission_BankersCTF='2 red'
-# MortalRace: no member takes damage (the racers kill the baton's carrier again and again, and a member's death drops
-# the baton: the race's checkpoints stopped for the party), as a party of one plays it with CHAP_TOUGH
-export AUTO_PRE_Mission_MortalRace='switch $a;switch $b;tough $a 1;tough $b 1'
-# (the other members play nothing: with eight a helper took the baton and pa's checkpoints did not count)
-export AUTO_B_Mission_MortalRace='-'
+# MortalRace: every member boards (the member whose ship carries the baton races, the others fight the racers; a
+# member's death drops the baton where it died: rules.def memberdeath)
+export AUTO_PRE_Mission_MortalRace='switch $a;switch $b'
 export CHAP_SECS=1800 CHAP_ENV="SCRAP_COOP_CONV=Dtritus SCRAP_COOP_WARNING=3 SCRAP_COOP_ANSWER=yes"
 export AUTO_PRE_Mission_FaceTheMayor='switch $a;switch $b'
 export AUTO_PRE_Mission_AttackTraitorius='spare $a 30;spare $b 30'
@@ -25,9 +23,10 @@ export AUTO_PRE_Mission_ProtectGus='switch $a;switch $b;scan $a 1;scan $b 1'
 export AUTO_PRE_Mission_IntoTheGDB='switch $a;switch $b;scan $a 1;scan $b 1'
 export AUTO_PRE_Mission_TalkToMayor='conv'
 # TalkToMayor: Dtritus for the mayor, a banker robs Corruptus (the banker's slaps), Dtritus again for the mayor; pb idle;
-# the end of the slaps is the state's own log line, not a poll (in a poll's gap the banker robbed the mayor: no more talk)
+# the end of the slaps by a poll (no log line tells the state; the banker robs only the mission's list of targets, so in
+# the poll's gap it does not rob the mayor)
 export AUTO_ENV_Mission_TalkToMayor="SCRAP_COOP_CONV=Dtritus,BankDirector,Dtritus" AUTO_B_Mission_TalkToMayor='-'
-export AUTO_MID_Mission_TalkToMayor='@|poll inst @ story get MissionState|MissionState = StealFunctionary|900|the mayor asks for the functionary'"'"'s money;;@|inst @ auto $a 0||||;;@|wait 5||||;;'"$CONV_A"';;@|inst @ auto $a|player $a plays|5|pa plays on as a banker;;@|-|coop: MissionState = TalkToMayor2|900|Corruptus emptied by the slaps (any time);;@|inst @ auto $a 0||||;;@|wait 5||||;;'"$CONV_A"';;@|inst @ auto $a|player $a plays|5|pa plays on as Dtritus'
+export AUTO_MID_Mission_TalkToMayor='@|poll inst @ story get MissionState|MissionState = StealFunctionary|900|the mayor asks for the functionary'"'"'s money;;@|inst @ auto $a 0||||;;@|wait 5||||;;'"$CONV_A"';;@|inst @ auto $a|player $a plays|5|pa plays on as a banker;;@|poll inst @ story get MissionState|MissionState = TalkToMayor2|900|Corruptus emptied by the slaps;;@|inst @ auto $a 0||||;;@|wait 5||||;;'"$CONV_A"';;@|inst @ auto $a|player $a plays|5|pa plays on as Dtritus'
 # BeatPickus: pb plays nothing (its helper's punches at the police and sentinels of the station draw the alarm)
 export AUTO_B_Mission_BeatPickus='-'
 # IntoTheGDB: once the scan found the traitor ("Destroy him"), he is shot down (he stays a bishop that is no foe)
@@ -50,17 +49,19 @@ export AUTO_B_Mission_GetDataPart1='-'
 # GetDataPart2: pb plays the mission too (two members keep the three downloads running while the functionaries go to
 # stop them)
 export AUTO_B_Mission_GetDataPart2='1'
+# with more members they play it too (each takes a desktop no other member plays: with eight two members took two of
+# the three again and again while the helpers fought)
+export AUTO_M_Mission_GetDataPart2='1'
 # M7j
 # DistractHumphrey: the call and the meeting point by the plain auto player, then pa fights the traffic and pb the police
 # the shots bring, with the fight helper (Humphrey is green: left out); both hold their fire at 6 and 8 of the player's
-# count (ten before the time ends the round too soon, as Humphrey's ten); after the time (MissionState CallDeepThroat)
-# both shoot the traffic to finish the round, then the plain auto player again (Deep Throat's phone cab)
-export AUTO_MID_Mission_DistractHumphrey='@|poll inst @ story get DistractionStart|DistractionStart = 1|900|the distraction starts at the meeting point;;@|inst @ upto $a Mission_DistractHumphrey.shipsKilledPlayer 6||||;;@|inst @ upto $b Mission_DistractHumphrey.shipsKilledPlayer 8||||;;@|inst @ fight $a @Traffic|player $a fights|5|pa fights the traffic;;@|inst @ fight $b red|player $b fights|5|pb fights the police the shots bring;;@|poll inst @ story get MissionState|MissionState = CallDeepThroat|1200|Humphrey kept busy until Deep Throat has the code;;@|inst @ upto $a 0 0||||;;@|inst @ upto $b 0 0||||;;@|inst @ fight $b @Traffic||||;;@|poll inst @ show Mission_DistractHumphrey.missionComplete|missionComplete = 0|900|the round finished (ten ships);;@|inst @ fight $a 0||||;;@|inst @ fight $b 0||||;;@|inst @ auto $b 0||||'
-# with eight members only pa and pb play it (their counts and the police the shots bring; six more helpers kept the
-# police and the alarms up): the more members stay idle
-export AUTO_EACH_Mission_DistractHumphrey=0 AUTO_M_Mission_DistractHumphrey=0
-# (the helpers stop after the round: with eight members their fights kept the police and pa's alarm up, and the call
-# to Deep Throat waits for the alarm to fall)
+# count (ten before the time ends the round too soon, as Humphrey's ten), and fight only while the round counts the
+# ships (test line while: after a lost round their automatic players fly to the meeting point again, the round starts
+# over); after the time (MissionState CallDeepThroat)
+# both hit the traffic but spare it under 60 percent of its life (test line spare): Humphrey goes for the ship a player
+# hit and his ten finish the round (their own kills took from his count; with idle members he stood still), then the
+# plain auto player again (Deep Throat's phone cab)
+export AUTO_MID_Mission_DistractHumphrey='@|poll inst @ story get DistractionStart|DistractionStart = 1|900|the distraction starts at the meeting point;;@|inst @ upto $a Mission_DistractHumphrey.shipsKilledPlayer 6||||;;@|inst @ upto $b Mission_DistractHumphrey.shipsKilledPlayer 8||||;;@|inst @ while $a Vehicles.OnDeathCallback||||;;@|inst @ while $b Vehicles.OnDeathCallback||||;;@|inst @ fight $a @Traffic|player $a fights|5|pa fights the traffic;;@|inst @ fight $b red|player $b fights|5|pb fights the police the shots bring;;@|poll inst @ story get MissionState|MissionState = CallDeepThroat|1200|Humphrey kept busy until Deep Throat has the code;;@|inst @ upto $a 0 0||||;;@|inst @ upto $b 0 0||||;;@|inst @ spare $a 60||||;;@|inst @ spare $b 60||||;;@|inst @ fight $b @Traffic||||;;@|poll inst @ show Mission_DistractHumphrey.missionComplete|missionComplete = 0|900|the round finished (ten ships);;@|inst @ fight $a 0||||;;@|inst @ fight $b 0||||;;@|inst @ auto $b 0||||'
 # DestroyBadDebtors: pa shoots the money transports (the mission's targets), pb keeps the mercenaries off the treasures
 # the bankers carry home (the money counts only when a banker takes it)
 export AUTO_MID_Mission_DestroyBadDebtors='@|wait 20||||;;@|inst @ fight $b Mission_DestroyBadDebtors.mercsActive|player $b fights|5|pb fights the mercenaries'
@@ -72,7 +73,7 @@ export AUTO_MID_Mission_InfiltrateBank='@|poll inst @ show MissionsFuncs.current
 export AUTO_PRE_Mission_ReinsertOwnMatrix2='usenear $a DM_Mission_RestoreMatrix;wait 30' AUTO_B_Mission_ReinsertOwnMatrix2='0'
 # DestroyHumphrey: Humphrey attacks once the player boards a ship (Parking.SwitchVehicleMissionCallback StartMission)
 # (part 3: with two members Humphrey killed the party again and again: no member takes damage, as the 8 player chain needs none)
-export AUTO_PRE_Mission_DestroyHumphrey='switch $a;switch $b;tough $a 1;tough $b 1'
+export AUTO_PRE_Mission_DestroyHumphrey='switch $a;switch $b'
 # GoWithHuman: the human waits at the entrance and follows D-Tritus once he is near (CheckMaxDist), to the machine's
 # switch; he stops when D-Tritus is too far: pa goes to him first, then walks (test line walk)
 export AUTO_PRE_Mission_GoWithHuman='goto $a Human_Entrance 0 300;wait 5;walk $a 1 Human_Entrance'
@@ -105,36 +106,21 @@ export AUTO_PRE_Mission_SheriffMayor='money $a 50000'
 # then D-Tritus again by the conversor, the auto player photographs the maps and talks to Trurl
 export AUTO_MID_Mission_CatchTrurl='@|poll inst @ story get CatchTrurlMissionData|CatchTrurlMissionData = KillFunctionaries|900|Trurl'"'"'s talk: the functionaries with his maps;;@|inst @ auto $a 0||||;;@|wait 5||||;;@|inst @ possess $a Functionary_10|the possession of Functionary_10 done|150|pa possesses Functionary_10;;@|inst @ possess $a Functionary_23|the possession of Functionary_23 done|150|pa possesses Functionary_23;;@|inst @ possess $a Functionary_25|the possession of Functionary_25 done|150|pa possesses Functionary_25;;@|wait 5||||;;'"$CONV_A"';;@|inst @ auto $a|player $a plays|5|pa photographs the maps and talks to Trurl again'
 # StealMayorShip: in the mayor's ship twenty police ships of the level to destroy, then the call once the alarm fell
-export AUTO_MID_Mission_StealMayorShip='@|wait 60||||;;@|inst @ auto $a 1 @OutCop|player $a plays|10|pa fights the police ships of the level;;@|inst @ life $a 20000||||;;@|poll inst @ show Mission_StealMayorShip.numCopsKilled|numCopsKilled = 20|2400|twenty police ships destroyed;;@|inst @ auto $a 0||||;;@|inst @ auto $b 0||||;;@|poll inst @ status|player $a \(.*alarm 0\.00|900|pa'"'"'s alarm falls before the call;;@|inst @ auto $a 1||||;;@|inst @ auto $b 2||||'
+export AUTO_MID_Mission_StealMayorShip='@|wait 60||||;;@|inst @ auto $a 1 @OutCop|player $a plays|10|pa fights the police ships of the level;;@|poll inst @ show Mission_StealMayorShip.numCopsKilled|numCopsKilled = 20|2400|twenty police ships destroyed;;@|inst @ auto $a 0||||;;@|inst @ auto $b 0||||;;@|poll inst @ status|player $a \(.*alarm 0\.00|900|pa'"'"'s alarm falls before the call;;@|inst @ auto $a 1||||;;@|inst @ auto $b 2||||'
 # StealMayorShip: only the kills of the mayor's ship count: the other members stay out of the fight (their kills of
 # the police would not count; alive they keep the party alive while pa fights)
 export AUTO_B_Mission_StealMayorShip='-'
-# the mayor's ship's life is raised: with 2 and 8 players under load pa died in it, and a member's ship stays as a
-# wreck (single player's death loads the level again), so the mission makes no new mayor's ship; after a death pa
-# takes a mayor's ship again if there is one
-export AUTO_REARM_Mission_StealMayorShip='instance: player [0-9]+ died' AUTO_REARM_LINES_Mission_StealMayorShip='board $a MAYOR;auto $a 1 @OutCop'
+# a member's death in the mayor's ship: the ship goes (Replicate.c: a ship of the scripts a member died in, as single
+# player's death loads the level again) and the mission makes a new one; pa boards a mayor's ship again after a death
+export AUTO_REARM_Mission_StealMayorShip='instance: player [0-9]+ died' AUTO_REARM_LINES_Mission_StealMayorShip='board $a MAYOR;auto $a 1'
 # the CTF super deals (FZ): pa flies onto the waypoint's item (the flag) as a player follows its arrow, the others fight
 export AUTO_PRE_SuperDeal_Fifth='switch $a;switch $b;waypoint $a 1' AUTO_PRE_SuperDeal_Ninth='switch $a;switch $b;waypoint $a 1'
 # ApologizeMayor: pb plays nothing (its helper's punches at the sentinels and gears of the town hall draw a fight the mayor
 # joins: he stays on a gear and does not talk again)
 export AUTO_B_Mission_ApologizeMayor='-'
-# DestroyPorkinsTransports: the bishops kill the whole party now and then (the mission starts again): pb takes no damage
-export AUTO_PRE_Mission_DestroyPorkinsTransports='switch $a;switch $b;tough $b 1'
 # Part 3 of the story (stage 5b), chapters 69 to 100
 # GetDataPart2 alone: the three downloads run only together and each functionary goes back to stop his; the single
 # member starts them, knocks the functionaries down on foot, then starts the downloads again
 export AUTO_MID1_Mission_GetDataPart2='@|wait 40||||;;@|inst @ auto $a 0||||;;@|inst @ fight $a Mission_GetDataPart2.funcNames|player $a fights|5|pa fights the functionaries;;@|wait 150||||;;@|inst @ fight $a 0||||;;@|inst @ auto $a|player $a plays|5|pa starts the downloads again'
-# GetDataPart3 alone: the police the data cubes' fight brought keep the alarm up while the member fights them (the
-# call waits for the alarm to fall), and the fighters left of the last wave draw it back into a ship, whose boarding
-# callback starts the data's waves again: after the boss' call it stops, waits for its alarm to fall, then goes to the
-# phone cab of the call on foot and uses it (test lines switch, target and usetarget)
-export AUTO_MID1_Mission_GetDataPart3='@|poll inst @ story get MissionState|MissionState = CallDeepThroat|1500|the data with the boss: Deep Throat to call;;@|inst @ auto $a 0||||;;@|poll inst @ status|player $a \(.*alarm 0\.00|900|pa'"'"'s alarm falls before the call;;@|inst @ switch $a|player $a out of|30|pa out of its ship;;@|wait 5||||;;@|inst @ target $a 0 150||||;;@|wait 3||||;;@|inst @ usetarget $a|player $a uses|10|pa calls Deep Throat'
-# DefeatCrazyGambler1 to 3: the crazy gambler's fights kill the party of two again and again (the mission starts
-# again): no member takes damage
-export AUTO_PRE_Mission_DefeatCrazyGambler1='tough $a 1;tough $b 1' AUTO_PRE_Mission_DefeatCrazyGambler2='tough $a 1;tough $b 1'
-export AUTO_PRE_Mission_DefeatCrazyGambler3='tough $a 1;tough $b 1'
-# WhoIsDeepThroat: the gatekeeper of the boss room's teleporter lets only D-Tritus' group pass; the members are still
-# the GDB's bishops (single player's player too, until the conversor): pa into D-Tritus by the conversor first
-export AUTO_PRE_Mission_WhoIsDeepThroat='conv'
-# BertoMassacre: the Berto waves killed the party of two three times in a row in a run (passed in others): no damage
-export AUTO_PRE_Mission_BertoMassacre='tough $a 1;tough $b 1'
+# (stage 5c: GetDataPart3 alone, the crazy gambler's fights, WhoIsDeepThroat, DestroyHumphrey and BertoMassacre have
+# no steps of their own: the automatic player calls Deep Throat and goes to the conversor itself, no member is tough)

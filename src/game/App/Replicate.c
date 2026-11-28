@@ -65,6 +65,7 @@
 #define REP_TOUCHED 3					/* rollback states that carry a collision with another ship: its own and two after
 										 * (the push of the contact goes on while the ships come apart) */
 #define REP_SPAWN_CHECK (4 * NETREP_TICK_HZ)
+#define REP_OWN_NEAR 3000.0f			/* test: units to an own parked ship the test switch boards */
 #define REP_CALL_DROP 3000.0f			/* and below the place of a called ship */
 #define REP_INTEREST 100000.0f			/* units of a client's interest: what single player keeps around the camera
 										   (TrafficRemovalDist, MaxDistReposAI) */
@@ -105,6 +106,7 @@ typedef struct RepPlayer {
 	int lives;						/* lives left (-lives), 0 with infinite lives */
 	int rebuild;					/* the price of its own ship that died: the next call costs it (-rebuild) */
 	byte dead;						/* died, no new character yet (the player message says so) */
+	byte wreckGoes;					/* coop: the ship of the scripts it died in goes with its death (Rep_DropOwn) */
 	cEntity *corpse;				/* its dead character (compared, read while World_FindEntity(corpseName) is it) */
 	char corpseName[REP_NAME];
 	int spawnAt;					/* the spawn point of its character, -1 */
@@ -1029,6 +1031,27 @@ static cEntity *Rep_CallShip(int i, cEntity *ch, byte side) {
 	return ship && Rep_IsParked(ship, i) ? ship : NULL;
 }
 
+/* test: the own ship of player i on foot (character e): a parked one it owns near it with half its life at least, else
+ * a called one (the coop story's: the party's hangar ship), else NULL (the nearest parked one) */
+static cEntity *Rep_TestOwnShip(int i, cEntity *e) {
+	cEntity *low = NULL;
+	for (int k = 0; k < rep.pl[i].nships; k++) {
+		cEntity *s = Rep_OwnedShip(&rep.pl[i], k);
+		float dx = s ? s->pos.x - e->pos.x : 0.0f, dz = s ? s->pos.z - e->pos.z : 0.0f;
+		int most = 0;
+		if (!s || !Rep_IsParked(s, i) || dx * dx + dz * dz >= REP_OWN_NEAR * REP_OWN_NEAR) {
+			continue;
+		}
+		if (!(Entity_VarI(s, "MaxLife", &most, 0) && WLife(s)->life * 2.0f < (float)most)) {
+			return s;
+		}
+		low = s;
+	}
+	/* (the one low on life when no ship can be called here: it stayed on foot) */
+	cEntity *called = Rep_CallShip(i, e, 0);
+	return called ? called : low;
+}
+
 /* the switch: into want (else the nearest parked ship, a new one when none is near), out of the ship */
 static void Rep_SwitchTo(int i, cEntity *e, cEntity *want) {
 	RepPlayer *pl = &rep.pl[i];
@@ -1130,7 +1153,7 @@ static void Rep_DropOwn(int i) {
 	Obj(e)->netStep = 0;
 	if (NetPl_Kind(e) == NETREP_SHIP) {
 		Rep_SetSlot(e, -1);
-		if (WLife(e)->life > 0 && Arena_On()) {
+		if ((WLife(e)->life > 0 && Arena_On()) || (WLife(e)->life <= 0 && pl->wreckGoes)) {
 			cEntity_Del(e);
 		} else if (WLife(e)->life > 0 && Rep_NearFloor(e)) {
 			PORT_CALL(Parking, SetShipAsParked, NULL, "s", e->name);
@@ -1147,6 +1170,18 @@ static void Rep_DropOwn(int i) {
 		}
 	}
 	Players_Leave(was);
+}
+
+/* e is the coop party's own ship (the world's Parking.PlayerShip, made from the party's hangar at the level's start) */
+static byte Rep_PartyShip(const cEntity *e) {
+	nativeVal_t v;
+	Native_SetNone(&v);
+	int was = Players_Enter(PLAYERS_NONE);
+	byte is = Mode_ModGet("Parking", "PlayerShip", &v) && v.type == NV_ENT && Native_Ent(&v) == e;
+	Players_Leave(was);
+	Native_Free(&v);
+	Native_ErrClear();
+	return is;
 }
 
 /* the game's cost of a death (MissionsFuncs.SinglePlayerDeath and Vehicles.OnDeath of single player): the alarm
@@ -1186,6 +1221,9 @@ static void Rep_Death(int i, cEntity *e) {
 	}
 	Con_Printf("instance: player %d died in %s (%d lives left, ship cost %d)\n", i, e->name, sand.lives ? pl->lives : -1,
 		pl->rebuild);
+	/* coop: a ship of the scripts it died in (not one it called: StealMayorShip's mayor's ship) goes, as single player's
+	 * death loads the level again; the mission makes its ship again where it looks for it gone */
+	pl->wreckGoes = Coop_On() && NetPl_Kind(e) == NETREP_SHIP && Rep_ShipOwner(e) < 0 && !Rep_PartyShip(e);
 	/* the coop story's own ship that died is the member's no more (Parking.PlayerShip would name a gone entity: the
 	 * parking's scripts fail on it; single player's death loads the level again) */
 	for (int k = 0; Coop_On() && k < pl->nships; k++) {
@@ -1389,7 +1427,9 @@ void Rep_TestSwitch(int i, byte call) {
 		return;
 	}
 	int was = Players_Enter(i);
-	if (!call) {
+	if (call == 2 && NetPl_Kind(e) == NETREP_CHAR) {
+		Rep_SwitchTo(i, e, Rep_TestOwnShip(i, e));
+	} else if (call != 1) {
 		Rep_SwitchTo(i, e, NULL);
 	} else if (NetPl_Kind(e) == NETREP_CHAR) {
 		Rep_CallShip(i, e, 0);
@@ -1616,7 +1656,8 @@ void Rep_PreFrame(uint64_t tick) {
 			!Rep_SpFlows()) {
 			pl->buttons = in.buttons;
 			Players_Cur()->input = NULL;
-			Rep_SwitchTo(i, e, NULL);
+			/* the coop story's automatic test player boards its own ship, as single player flies its hangar ship */
+			Rep_SwitchTo(i, e, NetPl_Kind(e) == NETREP_CHAR && Coop_TestOwnShip(i) ? Rep_TestOwnShip(i, e) : NULL);
 			continue;
 		}
 		pl->buttons = in.buttons;

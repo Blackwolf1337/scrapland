@@ -95,6 +95,8 @@ typedef struct PresRecent {
 	uint64_t ns;
 	byte msg;						/* 0 the client's own, 1 a sound record, 2 inside another record (an effect, a talk) */
 	byte hasPos;
+	byte op;						/* the record (0 none) and the effect of a PRES_O_FXENT one */
+	byte fx;
 	vec3_t pos;						/* where: a record's place, the own entity's for the client's own */
 } PresRecent;
 
@@ -135,7 +137,7 @@ static struct {
 	PresRecent recent[PRES_RECENT];
 	int fxKind;						/* of the PRES_O_FXENT record played */
 	int recOp;						/* the record being played */
-	byte recHasPos;					/* the place of the sound record being played */
+	byte recHasPos;					/* the place of the sound or effect record being played */
 	vec3_t recPos;
 	char lastText[64];				/* the text of the last message, label or speech record (the test verb) */
 	int nextRecent;
@@ -1184,7 +1186,7 @@ void Pres_ClientSound(const char *name) {
 	vec3_t at = { 0.0f, 0.0f, 0.0f };
 	byte hasPos = 0;
 	cEntity *own = msg == 0 ? Players_Local() : NULL;
-	if (msg == 1 && pres.recHasPos) {
+	if ((msg == 1 || (msg == 2 && pres.recOp == PRES_O_FXENT)) && pres.recHasPos) {
 		at = pres.recPos;
 		hasPos = 1;
 	} else if (own) {
@@ -1197,6 +1199,10 @@ void Pres_ClientSound(const char *name) {
 		if (r->hash == h && r->msg != msg && r->ns && now - r->ns < (uint64_t)PRES_DOUBLE_MS * 1000000u &&
 			(!hasPos || !r->hasPos || dx * dx + dy * dy + dz * dz <= PRES_DOUBLE_NEAR * PRES_DOUBLE_NEAR)) {
 			NetAudit_Name(NA_SOUND, "pres.double:", name);
+			Con_Printf("pres: double %s: kinds %d and %d (ops %d/%d, effects %d/%d), %s apart %.0f, %.0f ms\n", name, r->msg, msg,
+				r->op, g_PresIn ? pres.recOp : 0, r->fx, g_PresIn ? pres.fxKind : 0,
+				hasPos && r->hasPos ? "places" : "no place", hasPos && r->hasPos ? sqrt((double)(dx * dx + dy * dy + dz * dz)) : 0.0,
+				(double)(now - r->ns) / 1e6);
 			break;
 		}
 	}
@@ -1206,6 +1212,8 @@ void Pres_ClientSound(const char *name) {
 	r->ns = now;
 	r->msg = msg;
 	r->hasPos = hasPos;
+	r->op = (byte)(g_PresIn ? pres.recOp : 0);
+	r->fx = (byte)(g_PresIn ? pres.fxKind : 0);
 	r->pos = at;
 }
 
@@ -1272,6 +1280,13 @@ static void Pres_FxPlay(NetRepReader *r) {
 	}
 	cEntity *ea, *eb;
 	pres.fxKind = kind;
+	/* the place of the effect's sounds: its first entity's (two characters that die at once in one place are two
+	 * deaths, no double: Pres_ClientSound) */
+	cEntity *at = *a ? Pres_EventEnt(a) : NULL;
+	pres.recHasPos = at != NULL;
+	if (at) {
+		pres.recPos = at->pos;
+	}
 	switch (kind) {
 	case PRES_FX_CONVERSOR:
 		if ((ea = Pres_Ent(PRES_O_FXENT, a, TYEN_WALKCHAR)) && (eb = Pres_Ent(PRES_O_FXENT, b, TYEN_WITH_LIFE))) {
