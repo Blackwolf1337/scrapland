@@ -144,6 +144,9 @@ struct cEntity *Watch_SlotEntity(int slot);
 const NetRepState *Watch_SlotState(int slot, int *kind, const char **look, uint32_t *tick);
 void Watch_Attach(int slot, struct cEntity *e, int kind, uint32_t tick, const NetRepState *st);
 void Watch_FreeSlot(int slot);
+/* -mp2: a ship kept a moment after its slot left the snapshot (for the late records of its death) goes now: a new
+ * replica of its name is made */
+void Watch_GoneRelease(const char *name);
 byte Watch_ModelExists(const char *path);
 /* a message to the instance on the reliable channel while the level runs: 1 sent */
 byte Watch_SendReliable(const uint8_t *data, int size);

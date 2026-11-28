@@ -370,6 +370,13 @@ static void RepEnt_Tap(cEntity *e, const char *name, int type, const void *value
 		Entity_IsType(e, TYEN_WITH_LIFE) && Obj(e)->netStep) {
 		Rep_OwnMoved(e);
 	}
+	/* a velocity the scripts give a player's ship outside its own step (the pushes of Sonic.SonicHit, one for each
+	 * detonation of the swarm in reach): a world effect its client takes as a collision's (NETPL_OF_TOUCHED); the
+	 * parking's brake runs in the step (NetPl_ParkBoxes) and is predicted */
+	if ((!strcmp(name, "Vel") || !strcmp(name, "ForceVel")) && Entity_IsType(e, TYEN_WITH_LIFE) && Obj(e)->netStep &&
+		NetPl_Kind(e) == NETREP_SHIP && !NetPl_Stepping(e)) {
+		Rep_OwnTouched(e);
+	}
 	netTag_t tag = NetClass_Find(NCT_ENTVAR, name);
 	if (tag != NC_STATE && tag != NC_EVENT) {
 		if (tag == NC_ABSENT || tag == NC_UNTAGGED) {

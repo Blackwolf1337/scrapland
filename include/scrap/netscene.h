@@ -134,6 +134,8 @@ void NetScene_ClientCamVar(const char *name, const char *s, float f);
  * where it is (its points, the later time of the two); Done: no path of the server is waited for any more */
 struct cEntity *NetScene_ClientOwnPath(void);
 void NetScene_ClientOwnPathDone(void);
+/* the client's own path still waits for the server's */
+byte NetScene_ClientOwnPathWaits(void);
 /* the own camera stays off view 0 while a path plays (Play_ViewCamera) */
 byte NetScene_ClientPathHolds(void);
 /* each frame: the camera link once the replica is there, the end when the replica went without an end */

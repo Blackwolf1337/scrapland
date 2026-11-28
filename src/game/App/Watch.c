@@ -43,6 +43,7 @@
 #include "scrap/weapons.h"
 #include "scrap/weaps.h"
 #include "scrap/weaps2.h"
+#include "scrap/viewers.h"
 #include "scrap/world.h"
 
 #define WATCH_SAMPLES 8
@@ -129,6 +130,70 @@ static double Watch_Now(void) {
 }
 
 /* ---- the proxies ---- */
+
+/* -mp2: ships whose slot left the snapshot stay a moment, inactive as the server's dying ship goes, for the records of
+ * their death that name them and come after the snapshot (a record sent again after a loss) */
+#define WATCH_GONE_MAX 8
+#define WATCH_GONE_NS 1000000000ull
+static struct {
+	cEntity *e;
+	char name[64];
+	uint64_t ns;
+} watchGone[WATCH_GONE_MAX];
+
+static void Watch_GoneDrop(int k) {
+	cEntity *e = watchGone[k].e;
+	if (e && World_FindEntity(watchGone[k].name) == e) {
+		cEntity_Del(e);
+	}
+	watchGone[k].e = NULL;
+}
+
+/* each frame (and all at a reset): the kept ships whose moment is over */
+static void Watch_GoneFrame(uint64_t ns, byte all) {
+	for (int k = 0; k < WATCH_GONE_MAX; k++) {
+		if (watchGone[k].e && (all || ns - watchGone[k].ns > WATCH_GONE_NS)) {
+			Watch_GoneDrop(k);
+		}
+	}
+}
+
+void Watch_GoneRelease(const char *name) {
+	for (int k = 0; k < WATCH_GONE_MAX; k++) {
+		if (watchGone[k].e && !strcmp(watchGone[k].name, name)) {
+			Watch_GoneDrop(k);
+		}
+	}
+}
+
+/* the proxy of slot kept instead of freed (a ship of the instance's name): 1 when it was */
+static byte Watch_KeepGone(int slot) {
+	WatchProxy *p = &watch.px[slot];
+	cEntity *e = p->e;
+	if (!g_Mp2 || !e || !Entity_IsType(e, TYEN_VEHICLE) || World_FindEntity(e->name) != e) {
+		return 0;
+	}
+	int k = 0;
+	for (int i = 1; i < WATCH_GONE_MAX; i++) {
+		if (!watchGone[k].e) {
+			break;
+		}
+		if (!watchGone[i].e || watchGone[i].ns < watchGone[k].ns) {
+			k = i;
+		}
+	}
+	Watch_GoneDrop(k);
+	NetScene_ClientGone(e);
+	Entity_SetActive(e, 0);
+	Grid_Add(&g_pWorld->grid, e);
+	watchGone[k].e = e;
+	Str_Copy(watchGone[k].name, e->name, sizeof(watchGone[k].name));
+	watchGone[k].ns = Plat_RealNs();
+	p->e = NULL;
+	p->n = 0;
+	watch.proxies--;
+	return 1;
+}
 
 static void Watch_Free(int slot) {
 	WatchProxy *p = &watch.px[slot];
@@ -440,10 +505,12 @@ static void Ev_Remove(void *ctx, int slot) {
 		ReplicaEnt_Unwant(slot);
 	}
 	if (slot == Play_OwnSlot()) {
-		Play_OwnRemove();
+		Play_OwnGone();
 	}
 	Watch_MissileHit(&watch.px[slot], NULL, 1);
-	Watch_Free(slot);
+	if (!Watch_KeepGone(slot)) {
+		Watch_Free(slot);
+	}
 }
 
 /* the player message: the own slot; a proxy already made of it becomes the own entity */
@@ -1099,6 +1166,7 @@ static void Watch_Reset(void) {
 	for (int s = 0; s < NETREP_MAX_ENTS; s++) {
 		Watch_Free(s);
 	}
+	Watch_GoneFrame(0, 1);
 	ReplicaEnt_Reset();
 	Play_Reset();
 	Faction_ClientReset();
@@ -1180,6 +1248,7 @@ void Watch_PreFrame(void) {
 	Net2Event ev;
 	uint64_t ns = Plat_RealNs();
 
+	Watch_GoneFrame(ns, 0);
 	if (watch.phase == WATCH_OFF) {
 		if (Join_Active() && !watch.target) {
 			return;			/* the coordinator's ticket first */
@@ -1350,7 +1419,7 @@ void Watch_PostFrame(void) {
 			newest = 0;
 			bits = 0;
 		}
-		int size = NetRep_WriteAckInput(buf, sizeof(buf), newest, bits, v, in, n, shown);
+		int size = NetRep_WriteAckInput(buf, sizeof(buf), newest, bits, v, in, n, shown, NULL);
 		if (size > 0) {
 			Net2_Send(watch.host, 0, REP_CH_UNRELIABLE, buf, size);
 		}
@@ -1358,14 +1427,28 @@ void Watch_PostFrame(void) {
 		watch.lastAck = ms;
 	} else if (watch.phase == WATCH_RUN && (watch.taken || ms - watch.lastAck >= WATCH_ACK_MS) &&
 		NetRepCli_Ack(watch.view, &newest, &bits)) {
-		float v[3] = { 0.0f, 0.0f, 0.0f };
-		if (watch.cam) {
-			const vec3_t *p = &((cCamControl *)watch.cam)->cam.pos;
-			v[0] = p->x;
-			v[1] = p->y;
-			v[2] = p->z;
+		float v[3] = { 0.0f, 0.0f, 0.0f }, dir[3];
+		/* -mp2: a player without an own entity sends the pose of its camera (the server's viewer of the player, what
+		 * it gets near: a spectator's or the death camera, the camera before the first entity) */
+		const cViewer *cv = g_Play && g_Mp2 && !Play_Entity() && Viewers_Count() ? Viewers_At(0) : NULL;
+		int size;
+		if (cv && cv->posed) {
+			v[0] = cv->pos.x;
+			v[1] = cv->pos.y;
+			v[2] = cv->pos.z;
+			dir[0] = cv->dir.x;
+			dir[1] = cv->dir.y;
+			dir[2] = cv->dir.z;
+			size = NetRep_WriteAckInput(buf, sizeof(buf), newest, bits, v, NULL, 0, 0, dir);
+		} else {
+			if (watch.cam) {
+				const vec3_t *p = &((cCamControl *)watch.cam)->cam.pos;
+				v[0] = p->x;
+				v[1] = p->y;
+				v[2] = p->z;
+			}
+			size = NetRep_WriteAck(buf, sizeof(buf), newest, bits, v);
 		}
-		int size = NetRep_WriteAck(buf, sizeof(buf), newest, bits, v);
 		Net2_Send(watch.host, 0, REP_CH_UNRELIABLE, buf, size);
 		watch.taken = 0;
 		watch.lastAck = ms;

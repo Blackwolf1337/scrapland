@@ -265,10 +265,11 @@ static void ReplicaEnt_Links(void) {
 /* the variables of the client's own entity its prediction runs (stage 3.5): the rollback state brings the server's at
  * the tick they were set (a journal entry would set them again when it comes: a boost of the client started again).
  * Vel stays: a velocity the scripts set again and again (the brake of a parking box, Parking.OnPark) keeps the
- * prediction nearer to the server when it comes than without it (fewer corrections in the stage 3.5 tests) */
+ * prediction nearer to the server when it comes than without it (fewer corrections in the stage 3.5 tests). The cloud
+ * and EMI counters (MotorDCnt, EMICounter) come with the rollback state: a late entry set the own cloud back */
 static byte ReplicaEnt_Predicted(const char *name) {
 	static const char *const names[] = { "Pos", "Ang", "ViewAng", "isBoost", "Life", "Energy", "MoveTime", "MovePos",
-		"MoveAng" };
+		"MoveAng", "MotorDCnt", "EMICounter" };
 	for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
 		if (!strcmp(name, names[k])) {
 			return 1;
@@ -580,6 +581,7 @@ void ReplicaEnt_Frame(void) {
 			ReplicaEnt_Journal(slot, e);
 			ReplicaEnt_Relink(slot);
 		} else {
+			Watch_GoneRelease(s->name);
 			cEntity *taken = World_FindEntity(s->name);
 			if (!taken && kind > NETREP_ITEM && ReplicaEnt_ClassMissing(look)) {
 				uint64_t now = Plat_RealNs();
@@ -779,7 +781,12 @@ cEntity *ReplicaEnt_Find(const char *name) {
 	if (own >= 0 && own < NETREP_MAX_ENTS && !strcmp(rc.s[own].name, name) && Play_Entity()) {
 		return Play_Entity();
 	}
-	return World_FindEntity(name);
+	cEntity *e = World_FindEntity(name);
+	return e ? e : Play_Wreck(name);
+}
+
+const char *ReplicaEnt_SlotName(int slot) {
+	return slot >= 0 && slot < NETREP_MAX_ENTS ? rc.s[slot].name : "";
 }
 
 void ReplicaEnt_Reset(void) {

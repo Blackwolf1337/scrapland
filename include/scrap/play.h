@@ -54,7 +54,11 @@
  * itself changes nothing drawn. The first state of a new own entity hands it over. A difference that comes with one
  * of the life (the server's damage: a hit and its push) is taken, not counted as a correction (pred.took:life|hit), as
  * is a state after a collision with another ship (NETPL_OF_TOUCHED: the rail traffic, a ship of no player or another
- * player, whose motion the server alone knows; pred.took:touch).
+ * player, whose motion the server alone knows; pred.took:touch), and one that differs in a cloud or EMI (the timed
+ * states a shot's hit sets: the server's, the client's replica of the shot leaves the own entity, Play_IsOwn;
+ * pred.took:effect). A state within the tolerances that is not the same is taken too, not counted (settled: the
+ * prediction stays equal after it). The own entity that leaves the snapshot (a death) stays a moment, inactive, for the
+ * records that name it (Play_Wreck).
  * Corrections by what differed: pred.corr:<pos|vel|ang|act|state|move>.
  *
  * Stage 3.5b: a player's ship touches the parking boxes in its step (every third slot, the 0.05 s of the box's own
@@ -66,7 +70,8 @@
  * starts the boarding's camera path at once (Play_FlowStart: Parking.SetCameraStart's path to the camera behind the
  * ship, pred.flow:board) on the path entity of the server's camera paths (include/scrap/netscene.h), whose path of the
  * boarding goes on from there when it comes; the camera stays on the ship until the server's hand-over (the own ship
- * of the player message), without one in PLAY_FLOW_SECS the client gives it up (pred.flow:cancel). The controls of the own entity are read after the frame's
+ * of the player message), without one in PLAY_FLOW_SECS the client gives it up (pred.flow:cancel). A predicted parking
+ * of the own ship starts the parking's camera path the same way (Play_ParkFlow, pred.flow:park). The controls of the own entity are read after the frame's
  * input update, before its step (Watch_FrameInput, Play_PreFrame), not in the entity's frame after the step: a press
  * steps in the frame that saw it, the frame after it draws it (single player draws it a frame later).
  *
@@ -164,9 +169,10 @@ enum {
 #define NETPL_OF_MOVE 0x08			/* the scripted move runs (its values follow the kind's) */
 #define NETPL_OF_NOCTRL 0x10		/* character: the scripts took its control (DisableControl, the control off) */
 #define NETPL_OF_ENERGYBAR 0x20		/* the world's EnergyBarActive (the character's energy and action presses read it) */
-#define NETPL_OF_TOUCHED 0x40		/* the server's state: a collision with another ship moved it since the last state
-									   or the one or two before (the rail traffic, a ship of no player, another player:
-									   their motion is the server's, the client takes its result, not compared) */
+#define NETPL_OF_TOUCHED 0x40		/* the server's state: a collision with another ship or a push (a shot, the Hook,
+									   the scripts) moved it since the last state or the one or two before (the rail
+									   traffic, a ship of no player, another player, where a shot hit: the server's,
+									   the client takes its result, not compared) */
 /* what differs between two rollback states (NetPl_OwnDiff) */
 #define NETPL_D_POS 0x01
 #define NETPL_D_VEL 0x02
@@ -210,12 +216,19 @@ void NetPl_Restore(struct cEntity *e, const NetPlMotion *m);
 void NetPl_OwnOf(struct cEntity *e, uint32_t tick, uint8_t moved, NetRepOwn *o);
 /* NETPL_D_* of what differs between the client's state a and the server's b beyond the tolerances */
 int NetPl_OwnDiff(const NetRepOwn *a, const NetRepOwn *b);
+/* a and b are the same state (every value equal, the touch flag aside) */
+byte NetPl_OwnSame(const NetRepOwn *a, const NetRepOwn *b);
+/* the ship states a (the client's) and b (the server's) differ in a timed state a shot's hit sets (a countermeasure's
+ * cloud, an EMI: the server's alone on a -mp2 client, Play_IsOwn) */
+byte NetPl_OwnEffect(const NetRepOwn *a, const NetRepOwn *b);
 /* the server's state into e (after NetPl_Restore of the client's own state of that tick) */
 void NetPl_OwnApply(struct cEntity *e, const NetRepOwn *o);
 /* -mp2: a random draw (0 to 0x7fff) of e's actions or slot while NetPl_StepPart steps it, the same on the server and
  * its client (from the tick and part of the step and the draws before: a random relax or idle of the own character is
  * no correction); 0 when e is not stepped there now (the game's random then) */
 byte NetPl_StepRand(const struct cEntity *e, int *r);
+/* NetPl_StepPart steps e now (what the scripts do to it then, its client's prediction does as well) */
+byte NetPl_Stepping(const struct cEntity *e);
 /* -mp2: e is a player's ship whose step touches the parking boxes (Parking.OnPark at fixed slots of its step, the
  * brake and the start of a parking predicted by its client; the box's own touch leaves it alone) */
 byte NetPl_StepBrakes(const struct cEntity *e);
@@ -264,8 +277,9 @@ void Rep_OwnDied(int i);
  * its player; dt its frame time): the step Rep_PreFrame gave it for this frame, NetPl_Step of the tick's input; the
  * solo instance on a tape of single player's frames: the actions of the frame and the frame's slots */
 void Rep_OwnFrame(struct cEntity *e, float dt);
-/* -mp2: the ship e and another ship collided (cVehicleEntity_Touch): when e is a player's entity, its next rollback
- * state says so (NETPL_OF_TOUCHED) */
+/* -mp2: the ship e and another ship collided (cVehicleEntity_Touch), or a shot, the Hook or a script pushed it
+ * (Play_ShotPush, a Vel of the scripts outside its step): when e is a player's entity, its next rollback state says so
+ * (NETPL_OF_TOUCHED) */
 void Rep_OwnTouched(struct cEntity *e);
 /* -mp2: the scripts set the place or the angles of e (RepEnt's variable tap): when it is a player's entity, its
  * client takes the next rollback state as a jump (a velocity they set is a world effect its prediction corrects) */
@@ -307,10 +321,26 @@ void Play_OwnUpdate(uint32_t tick, const NetRepState *st);
  * difference beyond the tolerances goes back to it and runs the inputs after it again */
 void Play_OwnState(const uint8_t *data, int size);
 void Play_OwnRemove(void);
+/* the server's own entity left the snapshot (a death, the scripts deleted it); -mp2: kept a moment (Play_Wreck) */
+void Play_OwnGone(void);
 /* the status message: the money, the alarm and the ammo of the own player into the world and the own ship (the
  * HUD of single player shows them) */
 void Play_OwnStatus(const NetRepStatus *st);
 struct cEntity *Play_Entity(void);
+/* -mp2: e is the client's own predicted entity; the timed states a shot's hit sets on it (a countermeasure's cloud,
+ * an EMI) are the server's there (its rollback state), a replica's hit leaves them */
+byte Play_IsOwn(const struct cEntity *e);
+/* the push of a shot or of the Hook on e: its velocity vel (Obj_SetVel); -mp2: a client's replica of the shot leaves
+ * the own entity (the push comes with the server's rollback state), the instance marks a player's entity pushed, so
+ * its client takes that state as a collision's (Rep_OwnTouched: where the shot was, the server alone knows) */
+void Play_ShotPush(struct cEntity *e, const vec3_t *vel);
+/* -mp2: the client's step of its own ship started a parking on box (Parking_PredictPark, not in a replay): the
+ * parking's camera path at once (Parking_PredictParkCam, pred.flow:park), the server's goes on from it when it comes;
+ * without it in PLAY_FLOW_SECS the client gives it up (pred.flow:cancel) */
+void Play_ParkFlow(struct cEntity *ship, struct cEntity *box);
+/* -mp2: the own entity that died a moment ago, for the records of its death by the instance's name (the player message
+ * of the death comes before them; the server's entity goes inactive, no replica of it may come), NULL */
+struct cEntity *Play_Wreck(const char *name);
 /* the server time (s) the own entity is predicted for now, 0 without one */
 double Play_OwnTime(void);
 /* the death camera looks at the place of the own death (no own entity yet) */

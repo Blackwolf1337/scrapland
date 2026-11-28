@@ -34,6 +34,7 @@
 #include "scrap/repent.h"
 #include "scrap/scorer.h"
 #include "scrap/scrapcollision.h"
+#include "scrap/script.h"
 #include "scrap/scriptmodes.h"
 #include "scrap/scriptnative.h"
 #include "scrap/texts.h"
@@ -46,6 +47,7 @@
 
 #define PLAY_CAM "PlayCam"
 #define PLAY_FLOW_SECS 12.0				/* s it waits for the server's hand-over of such a flow, then gives it up */
+#define PLAY_WRECK_NS 1000000000ull	/* how long the own entity that died is kept for the records of its death */
 #define PLAY_DEATH_CAM "PlayDeathCam"
 #define PLAY_DEATH_DIST 1800.0f			/* units of the death camera from the place of the death */
 #define PLAY_DEATH_HIGH 900.0f
@@ -134,6 +136,7 @@ static struct {
 	uint32_t hintFor;					/* the own entity (made) whose hint showed */
 	uint32_t flowMade;					/* -mp2: a boarding started for the eye with own entity made, 0 none */
 	double flowAt;						/* local time it started */
+	byte flowPark;						/* the flow is a parking (Play_ParkFlow), handed over by the server's path */
 	uint16_t lastButtons;				/* of the input of the tick before */
 	uint16_t testPress;					/* buttons of the test verb press, held testTicks ticks */
 	int testTicks;
@@ -144,8 +147,13 @@ static struct {
 	byte haveMoved;						/* 0 for a new own entity: its first state hands it over (smoothed, no correction) */
 	uint32_t jumps;						/* the server's moves taken as jumps */
 	uint32_t handovers;
-	uint32_t hits;
-	uint32_t touches;					/* states taken after a collision with another ship (NETPL_OF_TOUCHED) */						/* of the lives taken: with more than the life differing (the hit's push) */
+	uint32_t hits;						/* of the lives taken: with more than the life differing (the hit's push) */
+	uint32_t touches;					/* states taken after a collision with another ship (NETPL_OF_TOUCHED) */
+	uint32_t settles;					/* states taken within the tolerances (not the same, no correction) */
+	uint32_t effects;					/* states taken with a cloud or EMI of the server's shots */
+	cEntity *wreck;						/* -mp2: the own entity that died (inactive), Play_Wreck */
+	char wreckName[128];				/* its instance's name */
+	uint64_t wreckNs;
 	uint32_t corrBy[NETPL_D_BITS];		/* corrections by NETPL_D_ bit */
 } play = { .slot = -1, .player = -1 };
 
@@ -185,6 +193,45 @@ int Play_Player(void) {
 
 cEntity *Play_Entity(void) {
 	return play.e;
+}
+
+byte Play_IsOwn(const cEntity *e) {
+	return g_Mp2 && e && e == play.e;
+}
+
+void Play_ShotPush(cEntity *e, const vec3_t *vel) {
+	if (Play_IsOwn(e)) {
+		return;
+	}
+	Obj_SetVel(e, vel);
+	Rep_OwnTouched(e);
+}
+
+cEntity *Play_Wreck(const char *name) {
+	return play.wreck && !strcmp(play.wreckName, name) ? play.wreck : NULL;
+}
+
+static void Play_WreckDrop(void) {
+	if (play.wreck && World_FindEntity(play.wreck->name) == play.wreck) {
+		cEntity_Del(play.wreck);
+	}
+	play.wreck = NULL;
+}
+
+/* the own entity that died stays a moment, inactive as the server's goes, for the records of its death that name it
+ * (the weapon change of its controls' reset): the snapshot without it and the player message of the death come
+ * before them */
+static void Play_KeepWreck(void) {
+	Play_WreckDrop();
+	if (!play.e) {
+		return;
+	}
+	play.wreck = play.e;
+	Str_Copy(play.wreckName, ReplicaEnt_SlotName(play.slot), sizeof(play.wreckName));
+	play.wreckNs = Plat_RealNs();
+	Entity_SetActive(play.wreck, 0);
+	play.e = NULL;
+	play.tick = 0;
 }
 
 double Play_OwnTime(void) {
@@ -252,6 +299,7 @@ static void Play_FlowEnd(void) {
 		NetScene_ClientOwnPathDone();
 	}
 	play.flowMade = 0;
+	play.flowPark = 0;
 }
 
 static void Play_Camera(void) {
@@ -308,6 +356,14 @@ void Play_OwnRemove(void) {
 	play.tick = 0;
 }
 
+void Play_OwnGone(void) {
+	if (g_Mp2) {
+		Play_KeepWreck();
+	} else {
+		Play_OwnRemove();
+	}
+}
+
 void Play_SetOwn(int player, int slot, int kind, uint32_t tick, const float *phys, int nphys) {
 	play.player = player;
 	if (slot == NETREP_NO_SLOT) {
@@ -339,7 +395,11 @@ void Play_SetOwn(int player, int slot, int kind, uint32_t tick, const float *phy
 		if (g_Mp2) {
 			/* -mp2: the slot's replica is made again as the server's (its name, its journal with the variables the
 			 * prediction left out: a wreck of the own ship showed the predicted entity's stale angles and move) */
-			Play_OwnRemove();
+			if (slot < 0 && kind == NETREP_DEAD) {
+				Play_KeepWreck();
+			} else {
+				Play_OwnRemove();
+			}
 			ReplicaEnt_Want(play.slot);
 		} else {
 			play.e->pos = play.truePos;
@@ -505,7 +565,7 @@ void Play_Start(void) {
 	if (path && *path && !play.log) {
 		play.log = fopen(path, "w");
 		if (play.log) {
-			fputs("tick,kind,err,corr,replayed,sx,sy,sz,px,py,pz\n", play.log);
+			fputs("tick,kind,err,corr,replayed,sx,sy,sz,px,py,pz,as\n", play.log);
 		}
 	}
 	const char *bot = getenv("SCRAP_PLAYBOT");
@@ -681,6 +741,27 @@ static void Play_FlowStart(cEntity *ship, double now) {
 	Native_Free(&pos);
 	Native_Free(&dist);
 	Native_ErrClear();
+}
+
+void Play_ParkFlow(cEntity *ship, cEntity *box) {
+	if (!g_Mp2 || ship != play.e || play.flowMade || !play.cam) {
+		return;
+	}
+	cEntity *path = NetScene_ClientOwnPath();
+	if (!path) {
+		return;
+	}
+	if (Parking_PredictParkCam(path, box, ship)) {
+			cWorld_SetCam(g_pWorld, 0, path->name);
+		play.flowMade = play.made;
+		play.flowAt = play.clockNow;
+		play.flowPark = 1;
+		NetAudit_Name(NA_PREDICT, "pred.flow:", "park");
+		return;
+	}
+	int none = 0;
+	Entity_VarI(path, "nWayPoint", &none, 1);
+	NetScene_ClientOwnPathDone();
 }
 
 /* the input of tick (the frames' controls since the tick before, none: no input) and its first slot */
@@ -876,11 +957,19 @@ static void Play_Bot(double now) {
 }
 
 void Play_PreFrame(double now, double rtt, double rttVar, float loss) {
+	if (play.wreck && (Plat_RealNs() - play.wreckNs > PLAY_WRECK_NS || World_FindEntity(play.wreckName))) {
+		Play_WreckDrop();
+	}
 	if (play.dead && !play.e) {
 		Play_DeathCam((float)(now - play.tickLocal));
 		play.tickLocal = now;
 	}
 	PlayFlow_Frame(now);
+	/* a parking's path of the server came: it plays on from the client's, the hand-over (the character) as without */
+	if (play.flowPark && !NetScene_ClientOwnPathWaits()) {
+		play.flowMade = 0;
+		play.flowPark = 0;
+	}
 	if (play.flowMade && now - play.flowAt > PLAY_FLOW_SECS) {
 		/* the server did not board (the use came to nothing there): the camera back */
 		NetAudit_Name(NA_PREDICT, "pred.flow:", "cancel");
@@ -1118,9 +1207,9 @@ void Play_OwnUpdate(uint32_t tick, const NetRepState *st) {
 	}
 	if (play.log) {
 		const NetRepPred *p = NetRepPredHist_Get(&play.hist, tick);
-		fprintf(play.log, "%u,%d,%.2f,%.2f,%u,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n", tick, play.kind, (double)err,
+		fprintf(play.log, "%u,%d,%.2f,%.2f,%u,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%c\n", tick, play.kind, (double)err,
 			(double)corr, replayed, (double)sp[0], (double)sp[1], (double)sp[2], p ? (double)p->pos[0] : 0.0,
-			p ? (double)p->pos[1] : 0.0, p ? (double)p->pos[2] : 0.0);
+			p ? (double)p->pos[1] : 0.0, p ? (double)p->pos[2] : 0.0, corr > 0.0f ? 'c' : '-');
 	}
 }
 
@@ -1145,28 +1234,46 @@ void Play_OwnState(const uint8_t *data, int size) {
 	play.haveMoved = 1;
 	NetRepOwn mine = play.own[o.tick % NETREP_PRED];
 	int d = jump ? 0 : NetPl_OwnDiff(&mine, &o);
-	if (!jump && !d) {
+	/* a state within the tolerances but not the same (the hand-over from the quantised snapshot, an angle the server
+	 * keeps unwrapped): taken as well, not counted; the step is the same code on both sides, so the prediction stays
+	 * equal after it (a difference left there grew in flight until it was a correction a few seconds later) */
+	byte settle = !jump && !d && !NetPl_OwnSame(&mine, &o);
+	if (!jump && !d && !settle) {
 		return;
 	}
 	uint32_t replayed;
 	float corr = Play_Rollback(o.tick, NULL, &o, jump, &replayed);
+	/* what the state was taken as (the play log): jump, hand-over, life, effect, touch, correction */
+	char as = 'c';
 	play.st.replayed += replayed;
-	if (jump) {
+	if (settle) {
+		play.settles++;
+	} else if (jump) {
+		as = 'j';
 		play.jumps++;
 		NetAudit_Name(NA_PREDICT, "pred.jump:", play.kind == NETREP_SHIP ? "ship" : "char");
 	} else if (handover) {
+		as = 'h';
 		play.handovers++;
 		NetAudit_Name(NA_PREDICT, "pred.handover:", play.kind == NETREP_SHIP ? "ship" : "char");
 	} else {
 		/* the server's damage is taken as it is (a hit the client could not know), not a correction, and with it what
 		 * else differs in that tick (the hit's push), counted apart (pred.took:hit) */
 		if (d & NETPL_D_LIFE) {
+			as = 'l';
 			play.corrBy[6]++;
 			NetAudit_Name(NA_PREDICT, "pred.took:", d & ~NETPL_D_LIFE ? "hit" : "life");
 			play.hits += (d & ~NETPL_D_LIFE) != 0;
+		} else if (NetPl_OwnEffect(&mine, &o)) {
+			/* a cloud or EMI the server's shot set (the own countermeasure's cloud the ship flies in): its effect, as a
+			 * hit's, taken, counted apart */
+			as = 'e';
+			play.effects++;
+			NetAudit_Name(NA_PREDICT, "pred.took:", "effect");
 		} else if (o.flags & NETPL_OF_TOUCHED) {
 			/* a collision with another ship, whose motion the server alone knows: its result taken (plan's Risks:
 			 * the server confirms), counted apart */
+			as = 't';
 			play.touches++;
 			NetAudit_Name(NA_PREDICT, "pred.took:", "touch");
 		} else {
@@ -1181,10 +1288,10 @@ void Play_OwnState(const uint8_t *data, int size) {
 			}
 		}
 	}
-	if (play.log) {
-		fprintf(play.log, "%u,%d,%d,%.2f,%u,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n", o.tick, play.kind, jump ? -1 : d,
+	if (play.log && !settle) {
+		fprintf(play.log, "%u,%d,%d,%.2f,%u,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%c\n", o.tick, play.kind, jump ? -1 : d,
 			(double)corr, replayed, (double)o.f[0], (double)o.f[1], (double)o.f[2], (double)p->pos[0],
-			(double)p->pos[1], (double)p->pos[2]);
+			(double)p->pos[1], (double)p->pos[2], as);
 		/* the values that differ: index server/client, the flags and layers */
 		fprintf(play.log, "#");
 		for (int k = 0; k < o.nf && k < mine.nf; k++) {
@@ -1238,9 +1345,9 @@ void Play_Status(void) {
 		play.st.corrections, (double)c[0], (double)c[1], (double)c[2], (double)c[3], play.st.replayed);
 	if (g_Mp2) {
 		Con_Printf("play: -mp2 corrections by pos %u vel %u ang %u act %u state %u move %u, life taken %u (%u with a "
-			"push), %u after a collision with a ship, %u jumps, %u handovers\n", play.corrBy[0], play.corrBy[1],
-			play.corrBy[2], play.corrBy[3], play.corrBy[4], play.corrBy[5], play.corrBy[6], play.hits, play.touches,
-			play.jumps, play.handovers);
+			"push), %u after a collision with a ship, %u with a cloud or EMI, %u jumps, %u handovers, %u settled\n",
+			play.corrBy[0], play.corrBy[1], play.corrBy[2], play.corrBy[3], play.corrBy[4], play.corrBy[5], play.corrBy[6],
+			play.hits, play.touches, play.effects, play.jumps, play.handovers, play.settles);
 	}
 }
 
@@ -1258,6 +1365,7 @@ byte Play_TestPress(const char *name, int ticks) {
 }
 
 void Play_Reset(void) {
+	Play_WreckDrop();
 	Play_OwnRemove();
 	NetRepFollow_Init(&play.clock, PLAY_CLOCK_JUMP);
 	play.half = 0;

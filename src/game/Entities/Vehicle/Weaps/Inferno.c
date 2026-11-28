@@ -575,7 +575,7 @@ static void Inferno_SphereHit(cAbstractFile *f) {
 		vel.x = px + ov->x;
 		vel.y = ov->y + py;
 		vel.z = ov->z + pz;
-		Obj_SetVel(e, &vel);
+		Play_ShotPush(e, &vel);
 	}
 	if (isCar && Veh(e)->netCtrl) {
 		Veh(e)->netCtrl->hit = 2;

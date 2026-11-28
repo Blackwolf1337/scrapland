@@ -598,6 +598,10 @@ void NetScene_ClientOwnPathDone(void) {
 	ns.pathLocal = 0;
 }
 
+byte NetScene_ClientOwnPathWaits(void) {
+	return ns.pathLocal;
+}
+
 byte NetScene_ClientPathHolds(void) {
 	return ns.pathOn;
 }

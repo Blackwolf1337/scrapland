@@ -154,6 +154,10 @@ byte NetPl_StepRand(const cEntity *e, int *r) {
 	return 1;
 }
 
+byte NetPl_Stepping(const cEntity *e) {
+	return netPlStepping && e == netPlStepping;
+}
+
 byte NetPl_StepBrakes(const cEntity *e) {
 	return g_Mp2 && e && Obj(e)->netStep && NetPl_Kind((cEntity *)e) == NETREP_SHIP;
 }
@@ -169,7 +173,7 @@ byte NetPl_IsParkBox(cEntity *e) {
  * third slot of 1/60 s of the ship's step on both sides: the server runs the box's OnTake, its client predicts what
  * the script does with the free boxes it has as replicas (their respawn time comes with them): the brake, or the start
  * of the parking's move (Parking_PredictPark) */
-static void NetPl_ParkBoxes(cEntity *e) {
+static void NetPl_ParkBoxes(cEntity *e, byte replay) {
 	cVehicleEntity *v = Veh(e);
 	float r = v->wl.prim.radius + NETPL_PARK_REACH;
 	vec3_t lo = { e->pos.x - r, e->pos.y - r, e->pos.z - r }, hi = { e->pos.x + r, e->pos.y + r, e->pos.z + r };
@@ -199,8 +203,8 @@ static void NetPl_ParkBoxes(cEntity *e) {
 			vec3_t vel = { (float)((double)v->wl.obj.vel.x * 0.6), (float)((double)v->wl.obj.vel.y * 0.6),
 				(float)((double)v->wl.obj.vel.z * 0.6) };
 			Obj_SetVel(e, &vel);
-		} else {
-			Parking_PredictPark(touch[k], e);
+		} else if (Parking_PredictPark(touch[k], e) && !replay) {
+			Play_ParkFlow(e, touch[k]);
 		}
 	}
 }
@@ -225,7 +229,7 @@ void NetPl_StepPart(cEntity *e, const NetRepInput *in, byte local, byte replay, 
 	netPlStepSlot = in->tick * PLAY_STEPS + (uint32_t)part;
 	netPlStepDraws = 0;
 	if (NetPl_StepBrakes(e) && netPlStepSlot % NETPL_PARK_SLOTS == 0) {
-		NetPl_ParkBoxes(e);
+		NetPl_ParkBoxes(e, replay);
 	}
 	if (!replay || g_Mp2) {
 		NetPl_Actions(e, iv);
@@ -608,6 +612,33 @@ static byte NetPl_Off(float a, float b, float tol) {
 	return fabsf(a - b) > tol;
 }
 
+byte NetPl_OwnSame(const NetRepOwn *a, const NetRepOwn *b) {
+	if (a->kind != b->kind || ((a->flags ^ b->flags) & ~NETPL_OF_TOUCHED) || a->nf != b->nf || a->layers != b->layers ||
+		a->defLoop != b->defLoop) {
+		return 0;
+	}
+	for (int k = 0; k < a->nf; k++) {
+		if (a->f[k] != b->f[k]) {
+			return 0;
+		}
+	}
+	for (int k = 0; k < a->layers; k++) {
+		if (a->act[k] != b->act[k]) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+byte NetPl_OwnEffect(const NetRepOwn *a, const NetRepOwn *b) {
+	return a->kind == NETREP_SHIP && b->kind == NETREP_SHIP && a->nf >= NETPL_O_SHIP && b->nf >= NETPL_O_SHIP &&
+		(NetPl_Off(a->f[NETPL_O_CLOUD], b->f[NETPL_O_CLOUD], NETPL_TOL_TIME) ||
+		NetPl_Off(a->f[NETPL_O_EMI], b->f[NETPL_O_EMI], NETPL_TOL_TIME) || ((a->flags ^ b->flags) & NETPL_OF_CLOUD) ||
+		/* the cloud keeps the boost off (cVehicleEntity_Step): a boost the client started before the server's cloud
+		 * came */
+		(((a->flags | b->flags) & NETPL_OF_CLOUD) && (a->f[NETPL_O_BOOST] > 0.0f) != (b->f[NETPL_O_BOOST] > 0.0f)));
+}
+
 int NetPl_OwnDiff(const NetRepOwn *a, const NetRepOwn *b) {
 	const float *x = a->f, *y = b->f;
 	int d = 0;
@@ -720,6 +751,8 @@ void NetPl_OwnApply(cEntity *e, const NetRepOwn *o) {
 		v->cloud = f[NETPL_O_CLOUD];
 		v->emi = f[NETPL_O_EMI];
 		v->cloudOn = (o->flags & NETPL_OF_CLOUD) != 0;
+		/* the server's step after this tick flies with the trusts of this life (its armour weighs) and cloud */
+		cVehicleEntity_UpdateFlight(e);
 		n = NETPL_O_SHIP;
 	} else {
 		n = NETPL_O_COMMON;

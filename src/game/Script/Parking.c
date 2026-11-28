@@ -509,6 +509,29 @@ static byte Pk_ParkMove(const nativeVal_t *v, const nativeVal_t *iPos, nativeVal
 	return Mode_Done(&t, Mode_VSet(v, "MovePos", p3) && Mode_VSet(v, "MoveAng", vAng) && LvN_SetF(v, "MoveTime", 2.5));
 }
 
+/* the camera path cp (4 points) of a ship v that parks on the box at iPos, vAng the angles of its move, lastCam the
+ * camera of view 0: from beside the ship (SetCameraStart) to beside the box, then lastCam again */
+static byte Pk_ParkCam(const nativeVal_t *cp, const nativeVal_t *v, const nativeVal_t *iPos, const nativeVal_t *vAng,
+	const nativeVal_t *lastCam) {
+	modeVals_t t = { .n = 0 };
+	nativeVal_t *x = Mode_V(&t), *y = Mode_V(&t), *a90 = Mode_V(&t), *dist = Mode_V(&t), *neg = Mode_V(&t);
+	nativeVal_t *off = Mode_V(&t), *rv = Mode_V(&t), *rot = Mode_V(&t);
+	if (!Mode_VSet(cp, "TgtCam00", lastCam) || !LvN_SetS(cp, "TgtCam00", "") ||
+		!PORT_OWN(Parking, SetCameraStart, NULL, "vvv", cp, v, iPos)) {
+		return Mode_Done(&t, 0);
+	}
+	if (!Pk_Item(vAng, 1, x) || !Native_Arith('+', x, Mode_I(&t, 90), a90) || !Pk_G("ParkingDist", dist) || !Mode_Neg(dist, neg)) {
+		return Mode_Done(&t, 0);
+	}
+	Pk_Tuple3(off, Mode_I(&t, 0), Mode_I(&t, 0), neg);
+	Pk_Tuple3(rv, Mode_I(&t, 0), a90, Mode_I(&t, 0));
+	return Mode_Done(&t, Mode_Rotate(off, rv, rot) && Mode_VecAdd(iPos, rot, x) && Mode_VSet(cp, "Pos02", x) &&
+		Pk_Yaw(vAng, '+', Mode_I(&t, 90), y) && Mode_VSet(cp, "Ang02", y) && LvN_SetI(cp, "FOV02", 70) &&
+		LvN_SetI(cp, "Near02", 50) && LvN_SetI(cp, "Far02", 500000) && LvN_SetF(cp, "Time01", 0.0) &&
+		Mode_VSet(cp, "TgtCam03", lastCam) && LvN_SetF(cp, "Time02", 1.0) && LvN_SetI(cp, "FadeIn02", 0) &&
+		LvN_SetI(cp, "FadeOut02", 1) && LvN_SetF(cp, "Time", 0.0));
+}
+
 byte Parking_PredictPark(cEntity *box, cEntity *ship) {
 	nativeVal_t v = { 0 }, iPos = { 0 }, vAng = { 0 }, b = { 0 };
 	byte ok = Native_SetEnt(&v, ship->name) && Native_SetEnt(&b, box->name) && Mode_VObjRead(&b, "Pos", &iPos) &&
@@ -521,6 +544,23 @@ byte Parking_PredictPark(cEntity *box, cEntity *ship) {
 	return ok;
 }
 
+byte Parking_PredictParkCam(cEntity *path, cEntity *box, cEntity *ship) {
+	nativeVal_t cp = { 0 }, v = { 0 }, b = { 0 }, iPos = { 0 }, ang = { 0 }, vAng = { 0 }, lastCam = { 0 };
+	Mode_CamName(0, &lastCam);
+	byte ok = Native_SetEnt(&cp, path->name) && Native_SetEnt(&v, ship->name) && Native_SetEnt(&b, box->name) &&
+		Mode_VObjRead(&b, "Pos", &iPos) && Mode_VObjRead(&v, "Ang", &ang) && Pk_Yaw(&ang, '+', NULL, &vAng) &&
+		LvN_SetI(&cp, "nWayPoint", 4) && Pk_ParkCam(&cp, &v, &iPos, &vAng, &lastCam);
+	Native_Free(&cp);
+	Native_Free(&v);
+	Native_Free(&b);
+	Native_Free(&iPos);
+	Native_Free(&ang);
+	Native_Free(&vAng);
+	Native_Free(&lastCam);
+	Native_ErrClear();
+	return ok;
+}
+
 /* OnPark(ItemName, VehicleName): a ship slow enough on a parking box parks there: the pilot gets out, the camera
  * path shows it; 1 when it parked */
 static byte Pk_OnParkN(const nativeVal_t *itemName, const nativeVal_t *vehName, nativeVal_t *out) {
@@ -528,7 +568,7 @@ static byte Pk_OnParkN(const nativeVal_t *itemName, const nativeVal_t *vehName, 
 	nativeVal_t *v = Mode_V(&t), *x = Mode_V(&t), *y = Mode_V(&t), *pilot = Mode_V(&t), *descriptor = Mode_V(&t);
 	nativeVal_t *i = Mode_V(&t), *iPos = Mode_V(&t), *newPos = Mode_V(&t), *ang = Mode_V(&t), *vAng = Mode_V(&t);
 	nativeVal_t *lastCam = Mode_V(&t), *cp = Mode_V(&t), *c = Mode_V(&t), *rot = Mode_V(&t), *off = Mode_V(&t);
-	nativeVal_t *dist = Mode_V(&t), *neg = Mode_V(&t), *rv = Mode_V(&t), *a90 = Mode_V(&t), *x0 = Mode_V(&t), *x2 = Mode_V(&t);
+	nativeVal_t *dist = Mode_V(&t), *neg = Mode_V(&t), *rv = Mode_V(&t), *x0 = Mode_V(&t), *x2 = Mode_V(&t);
 	nativeVal_t *p3 = Mode_V(&t), *args = Mode_V(&t);
 	Native_SetInt(out, 0);
 	/* not in the original: on an instance a player gets out of its ship with its switch (src/game/App/Replicate.c); the
@@ -579,19 +619,7 @@ static byte Pk_OnParkN(const nativeVal_t *itemName, const nativeVal_t *vehName, 
 	Mode_CamName(0, lastCam);
 	if (!LvN_Create(Mode_S(&t, "CamPath"), Mode_I(&t, 0), Mode_I(&t, 0), Mode_I(&t, 0), "CamPath", cp) ||
 		!Mode_Put(PK, "LastCamera", NULL, cp) || !LvN_SetI(cp, "nWayPoint", 4) || !LvN_SetS(cp, "OnEnd", "Parking.EndPathCam") ||
-		!Mode_VSet(cp, "TgtCam00", lastCam) || !LvN_SetS(cp, "TgtCam00", "") || !PORT_OWN(Parking, SetCameraStart, NULL, "vvv", cp, v, iPos)) {
-		return Mode_Done(&t, 0);
-	}
-	if (!Pk_Item(vAng, 1, x) || !Native_Arith('+', x, Mode_I(&t, 90), a90) || !Pk_G("ParkingDist", dist) || !Mode_Neg(dist, neg)) {
-		return Mode_Done(&t, 0);
-	}
-	Pk_Tuple3(off, Mode_I(&t, 0), Mode_I(&t, 0), neg);
-	Pk_Tuple3(rv, Mode_I(&t, 0), a90, Mode_I(&t, 0));
-	if (!Mode_Rotate(off, rv, rot) || !Mode_VecAdd(iPos, rot, x) || !Mode_VSet(cp, "Pos02", x) ||
-		!Pk_Yaw(vAng, '+', Mode_I(&t, 90), y) || !Mode_VSet(cp, "Ang02", y) || !LvN_SetI(cp, "FOV02", 70) ||
-		!LvN_SetI(cp, "Near02", 50) || !LvN_SetI(cp, "Far02", 500000) || !LvN_SetF(cp, "Time01", 0.0) ||
-		!Mode_VSet(cp, "TgtCam03", lastCam) || !LvN_SetF(cp, "Time02", 1.0) || !LvN_SetI(cp, "FadeIn02", 0) ||
-		!LvN_SetI(cp, "FadeOut02", 1) || !LvN_SetF(cp, "Time", 0.0)) {
+		!Pk_ParkCam(cp, v, iPos, vAng, lastCam)) {
 		return Mode_Done(&t, 0);
 	}
 	/* the character of the player */

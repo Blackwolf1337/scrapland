@@ -137,14 +137,15 @@ static float Hook_Speed(cEntity *e) {
 	return (float)__builtin_sqrt((double)(v->x * v->x + v->y * v->y + v->z * v->z));
 }
 
-/* the velocity plus (x, y, z) */
+/* the velocity plus (x, y, z), a push (Play_ShotPush: the pull of a -mp2 player's ship depends on what the Hook holds
+ * on the instance) */
 static void Hook_AddVel(cEntity *e, float x, float y, float z) {
 	vec3_t tmp, vel;
 	const vec3_t *v = Obj_GetVel(e, &tmp);
 	vel.y = v->y + y;
 	vel.z = v->z + z;
 	vel.x = v->x + x;
-	Obj_SetVel(e, &vel);
+	Play_ShotPush(e, &vel);
 }
 
 static void Hook_ScaleVel(cEntity *e, float k) {
@@ -263,7 +264,7 @@ static void Hook_UpdateNative(cAbstractFile *f) {
 			Hook_Unlock(v);
 			return;
 		}
-		if (Entity_IsType(target, TYEN_VEHICLE)) {
+		if (Entity_IsType(target, TYEN_VEHICLE) && !Play_IsOwn(target)) {
 			Veh(target)->emi = World_IsEasySingle() &&
 				!Entity_GetAI(target) ? 0.25f : g_HookEMITime;
 		}

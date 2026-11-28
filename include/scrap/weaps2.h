@@ -16,6 +16,7 @@
 #include "scrap/fxweapons.h"
 #include "scrap/missileentity.h"
 #include "scrap/net.h"
+#include "scrap/play.h"
 #include "scrap/primitive.h"
 #include "scrap/scorer.h"
 #include "scrap/scrapcollision.h"
@@ -235,7 +236,7 @@ static inline void Weap_PushAway(cEntity *v, cEntity *e, int n, float force) {
 	vel.y = cur->y + py;
 	vel.z = cur->z + pz;
 	vel.x = cur->x + px;
-	Obj_SetVel(e, &vel);
+	Play_ShotPush(e, &vel);
 }
 
 /* the HUD item of a weapon that does not fire turns back to the angle 0 by d */

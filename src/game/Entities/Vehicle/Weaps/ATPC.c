@@ -519,7 +519,7 @@ static void ATPC_XplosionCall(cAbstractFile *params) {
 		n.x = dx + vel->x;
 		n.y = vel->y + dy;
 		n.z = vel->z + dz;
-		Obj_SetVel(victim, &n);
+		Play_ShotPush(victim, &n);
 	}
 	if (Entity_IsType(victim, TYEN_VEHICLE) && Veh(victim)->netCtrl) {
 		Veh(victim)->netCtrl->hit = 2;
@@ -595,7 +595,9 @@ static void Cloud_OnHit(cAbstractFile *params) {
 		return;
 	}
 	if (Entity_IsType(e, TYEN_VEHICLE)) {
-		cVehicleEntity_SetCloud(e, strong ? 100.0f : 5.0f, 1);
+		if (!Play_IsOwn(e)) {
+			cVehicleEntity_SetCloud(e, strong ? 100.0f : 5.0f, 1);
+		}
 		return;
 	}
 	if (Entity_IsType(e, "Missile") && strong) {

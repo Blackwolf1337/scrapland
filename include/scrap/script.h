@@ -510,6 +510,9 @@ byte Parking_PlayerJoin(void);
 /* a -mp2 client's prediction of a parking: the own ship (slow enough) on the parking box starts the move of
  * Parking.OnPark (still, down onto the ground under the box in 2.5 s) as the server's script does in the same slot */
 byte Parking_PredictPark(struct cEntity *box, struct cEntity *ship);
+/* the camera path of that parking (Parking.OnPark's: beside the ship, beside the box, the own camera again) into path,
+ * which the client plays for the eye until the server's comes (NetScene_ClientOwnPath) */
+byte Parking_PredictParkCam(struct cEntity *path, struct cEntity *box, struct cEntity *ship);
 extern const portFn_t g_AcceleratorMethods[];
 /* the game modes of the single player super deals (src/game/Script/SuperDeals.c) */
 extern const portFn_t g_DeathMatchMethods[];

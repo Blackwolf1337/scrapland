@@ -391,7 +391,7 @@ static void Swarm_Hit(const char *name, const char *ship, const char *target) {
 				vel.y = ov->y - py;
 				vel.z = ov->z - pz;
 				vel.x = ov->x - px;
-				Obj_SetVel(owner, &vel);
+				Play_ShotPush(owner, &vel);
 				cVehicleEntity_SetNetFlag(owner, 1);
 			}
 			cVehicleAttack_ShotAt(Veh_HitInfo(owner), owner->name, 0);
@@ -421,7 +421,7 @@ static void Swarm_Hit(const char *name, const char *ship, const char *target) {
 			vel.y = ov->y + py;
 			vel.z = ov->z + pz;
 			vel.x = ov->x + px;
-			Obj_SetVel(e, &vel);
+			Play_ShotPush(e, &vel);
 			if (Entity_IsType(e, TYEN_VEHICLE)) {
 				cVehicleEntity_SetNetFlag(e, 1);
 			}
