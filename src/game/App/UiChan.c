@@ -1201,6 +1201,13 @@ void Ui_Status(tcBuf *b, const char *arg) {
 		return;
 	}
 	int i, at = 0;
+	/* set and call on an instance need the player: a slot without one would run them in the world's context */
+	if (arg && Players_Net() && (sscanf(arg, "set %d %n", &i, &at) == 1 || sscanf(arg, "call %d %n", &i, &at) == 1) &&
+		at > 0 && i >= 0 && i < PLAYERS_MAX && !Players_Get(i)) {
+		TC_Addf(b, "ui: no player %d\n", i);
+		return;
+	}
+	at = 0;
 	if (arg && sscanf(arg, "set %d %n", &i, &at) == 1 && at > 0 && i >= 0 && i < PLAYERS_MAX) {
 		/* "ui set <player> Module.var|value": a module variable as the player's context sets it (a value of a call
 		 * table line: 'text, a number, %Module.var) */
