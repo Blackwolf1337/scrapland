@@ -118,8 +118,8 @@ SG_PrintAlarm	NEAREST	the scripts' money or alarm in the world's context: the pl
 SG_LoadAlarm	NEAREST	the scripts' money or alarm in the world's context: the player near the entity that runs
 Mode_GetMoney	NEAREST	the scripts' money or alarm in the world's context: the player near the entity that runs
 Mode_SetMoney	NEAREST	the scripts' money or alarm in the world's context: the player near the entity that runs
-Mode_SetAlarm	NEAREST	the scripts' money or alarm in the world's context: the player near the entity that runs
-Mode_SetLockAlarm	NEAREST	the scripts' money or alarm in the world's context: the player near the entity that runs
+Mode_SetAlarm	ALL	the ports' Scrap.SetAlarm in the world's context: every member's alarm in coop (Mode_AlarmSetLevel), else the nearest player's
+Mode_SetLockAlarm	ALL	the ports' Scrap.SetLockAlarm in the world's context: every member's lock in coop (Mode_AlarmLockOn), else the nearest player's
 Sound_UpdateMusic	ANY	the action music while the alarm is on (the instance plays none)
 SG_MarkWayPoint	NEAREST	the way point of the player near the entity that runs (a conversor, a door)
 Speech.LaunchedTauntEntityName	NEAREST	the taunt a police entity launches (Speech.Taunt from its logic) is the nearest player's (stage 4.2: the city's and the arenas' police)
@@ -170,13 +170,13 @@ Sc_PlayAll	PARTY	a scene keeps the player of its start (its usr): the acting mem
 Sc_Unselect	ALL	a scene hides the characters: every member's SelectedEntity cleared (Party_All)
 PhoneCab_Free	PARTY	a phone cab's or desktop's talk ends (its free) in the world's context: the acting member in coop
 Speech_TestInRange_E	PARTY	a Speech entry in the world's context (the range of a talk): the acting member in coop
-Scrap_AlarmSet	ALL	Scrap.SetAlarm of a mission: the alarm of every member in coop (Party_All), else the nearest player's
+Mode_AlarmSet	ALL	Scrap.SetAlarm and the ports' Mode_SetAlarm: the alarm of every member in coop (Party_All), else the nearest player's
 BeatPickus_OnThugRespawn	PARTY	BeatPickus (Police): a thug's respawn near the player, the acting member in coop
 Bp_SetThugsState	PARTY	BeatPickus (Police): the thugs follow the player, the acting member in coop
 Gd_UsrThere	PARTY	IntoTheGDB (GDB): the player at the restore point, the acting member in coop
 GoWithHuman_Init	PARTY	GoWithHuman (Press): the human follows the player, the acting member in coop
 Speech_ScheduledVoiceCallback_E	PARTY	a Speech entry in the world's context (a scheduled voice's end): the acting member in coop
-Scrap_AlarmLock	ALL	Scrap.SetLockAlarm of a mission: the lock of every member's alarm in coop (Party_All), else the nearest player's
+Mode_AlarmLock	ALL	Scrap.SetLockAlarm and the ports' Mode_SetLockAlarm: the lock of every member's alarm in coop (Party_All), else the nearest player's
 Speech_RemoteComunication_E	PARTY	a Speech entry in the world's context (a mission's remote call): the acting member in coop
 Hud_Controlled	PARTY	the HUD of the controlled entity read by a mission: the acting member in coop
 Parking.DtritusPlate	WORLD	the world's plate of the level's start (CreateDtritusPlate, BrowseItemPos); a player's own plate is read in its context

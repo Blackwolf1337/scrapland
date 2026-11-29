@@ -81,6 +81,8 @@ const char *Rep_EnterName(void);
 int Rep_SlotOf(const struct cEntity *e);
 /* a free place for a character around at (the place k of the rings around it on, 0 at itself): 1 with *out */
 byte Rep_FreeSpot(const vec3_t *at, int first, vec3_t *out);
+/* a free place for a parked ship around at (at itself first, then the rings around it): 1 with *out */
+byte Rep_FreeShipSpot(const vec3_t *at, vec3_t *out);
 /* test (the instance's test line "switch", the coop story's automatic test player): player i on foot boards a parked
  * ship by single player's use of its arrow (Sputnik.UseShip: it is put next to its own ship while healthy, else next
  * to the nearest healthy parked ship, else the nearest one), in a ship it is put at rest over the nearest free parking

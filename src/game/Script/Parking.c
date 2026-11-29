@@ -1117,16 +1117,38 @@ static byte Pk_TakenByOther(const nativeVal_t *dummy) {
 	return 0;
 }
 
+/* not in the original: the place pos (a parking's) moved to a free place for a ship around it (Rep_FreeShipSpot) */
+static byte Pk_BesideParking(nativeVal_t *pos) {
+	double p[3];
+	vec3_t at, out;
+	if (!Mode_VecOf(pos, p)) {
+		return 0;
+	}
+	at = (vec3_t){ (float)p[0], (float)p[1], (float)p[2] };
+	if (!Rep_FreeShipSpot(&at, &out)) {
+		Con_Printf("parking: no free place beside the parking at %.0f %.0f %.0f for player %d's own ship\n", (double)at.x,
+			(double)at.y, (double)at.z, Players_Current());
+		return 1;
+	}
+	Con_Printf("parking: player %d's own ship beside the parking at %.0f %.0f %.0f: %.0f %.0f %.0f\n", Players_Current(),
+		(double)at.x, (double)at.y, (double)at.z, (double)out.x, (double)out.y, (double)out.z);
+	Native_Free(pos);
+	Native_SetVec(pos, (double)out.x, (double)out.y, (double)out.z);
+	return 1;
+}
+
 /* BrowseItemPos(): the parking boxes of the DM_Parking dummies; the player's ship on the one nearest to the player
  * (the junkyard's only when the player comes from there), Sputnik beside it; join: only the ship and Sputnik of the
  * current player of the instance (Parking_PlayerJoin), the boxes are the level's start's, the parking nearest to the
  * player's character that holds no other player's ship (the junkyard's too: the instance spreads its players over
- * the level's spawn places, one of them the junkyard's) */
+ * the level's spawn places, one of them the junkyard's); when every parking holds another player's ship, the nearest
+ * one with the ship on a free place beside it */
 static byte Pk_BrowseItemPos(byte join) {
 	modeVals_t t = { .n = 0 };
 	nativeVal_t *usr = Mode_V(&t), *myPos = Mode_V(&t), *nearest = Mode_V(&t), *nearestDist = Mode_V(&t), *x = Mode_V(&t);
 	nativeVal_t *dummy = Mode_V(&t), *dist = Mode_V(&t), *dname = Mode_V(&t), *dpos = Mode_V(&t), *l = Mode_V(&t);
 	nativeVal_t *box = Mode_V(&t), *zone = Mode_V(&t), *ship = Mode_V(&t), *ang = Mode_V(&t);
+	nativeVal_t *taken = Mode_V(&t), *takenDist = Mode_V(&t);
 	/* the headless instance and a watcher have no startup player: every parking gets its box, no ship of the player
 	 * (a player's own ship comes at its join, Parking_PlayerJoin) */
 	byte none = (Net_Side() == NET_INSTANCE || Net_Side() == NET_CLIENT) && !join;
@@ -1137,6 +1159,7 @@ static byte Pk_BrowseItemPos(byte join) {
 		return Mode_Done(&t, 0);
 	}
 	Native_SetFloat(nearestDist, 10000000.0);
+	Native_SetFloat(takenDist, 10000000.0);
 	Mode_SaveVar("Spawn", x);
 	int fromJY = Mode_CmpG(x, "==", PK, "PL_Junk");
 	if (fromJY < 0) {
@@ -1164,6 +1187,12 @@ static byte Pk_BrowseItemPos(byte join) {
 		int closer = none ? 0 : Mode_Cmp(nearestDist, ">", dist);
 		if (closer > 0 && join && Pk_TakenByOther(dummy)) {
 			closer = 0;
+			if (Mode_Cmp(takenDist, ">", dist) > 0) {
+				Native_Free(taken);
+				Native_Copy(taken, dummy);
+				Native_Free(takenDist);
+				Native_Copy(takenDist, dist);
+			}
 		}
 		if (closer && !fromJY && !join) {
 			closer = Pk_Item(dummy, 0, x) ? Mode_CmpG(x, "!=", PK, "PR_Junk") : -1;
@@ -1190,6 +1219,14 @@ static byte Pk_BrowseItemPos(byte join) {
 			}
 		}
 	}
+	/* not in the original: every parking holds another player's own ship (the AB's two with eight members): the
+	 * nearest of them, the ship on a free place beside the others */
+	byte crowded = join && !Native_True(nearest) && Native_True(taken);
+	if (crowded) {
+		Native_Free(nearest);
+		*nearest = *taken;
+		Native_SetNone(taken);
+	}
 	if (!Native_True(nearest)) {
 		return Mode_Done(&t, 1);
 	}
@@ -1206,7 +1243,7 @@ static byte Pk_BrowseItemPos(byte join) {
 		return Mode_Done(&t, 0);
 	}
 	if (!Mode_Import("ShipEdit") || !Mode_SetModVar("ShipEdit", "editShipPosDummy", nearest) || !Pk_Item(nearest, 1, x) ||
-		!PORT_OWN(Parking, CreatePlayerShip, NULL, "v", x) || !Pk_G("PlayerShip", ship) || !Pk_Item(nearest, 2, x) ||
+		(crowded && !Pk_BesideParking(x)) || !PORT_OWN(Parking, CreatePlayerShip, NULL, "v", x) || !Pk_G("PlayerShip", ship) || !Pk_Item(nearest, 2, x) ||
 		!Pk_Yaw(x, '+', NULL, ang) || !Mode_VSet(ship, "Ang", ang) || !Mode_VObjRead(ship, "Name", x) ||
 		!PORT_OWN(Parking, SetShipAsParked, NULL, "v", x) || !Mode_VObjRead(ship, "Pos", dpos) || !Pk_Item(nearest, 0, dname) ||
 		!Native_Slice(dname, 10, 0x7fffffff, (Native_Free(zone), zone)) || !Pk_Zone(0, dpos, zone) || !Mode_Import("Sputnik") ||

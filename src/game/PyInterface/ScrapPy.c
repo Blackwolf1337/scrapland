@@ -646,19 +646,13 @@ API_FN(Scrap, ScreenShot) {
 	return 1;
 }
 
-static byte Scrap_AlarmSet(void *level) {
-	Alarm_Set(Players_CurAlarm(), *(const float *)level);
-	return 1;
-}
-
 /* SetAlarm(level); not in the original: a coop party's every member (include/scrap/party.h) */
 API_FN(Scrap, SetAlarm) {
 	float level;
 	if (!Mode_Parse(a, n, "f", &level)) {
 		return 0;
 	}
-	Party_All(Scrap_AlarmSet, &level);
-	return 1;
+	return Mode_AlarmSetLevel(level);
 }
 
 /* SetAlarmChar(name) */
@@ -705,19 +699,13 @@ API_FN(Scrap, SetLanguage) {
 	return Mode_Parse(a, n, "s|i", &lang, &flag) && Api_Build(out, "i", Lang_Set(lang, flag != 0) != 0);
 }
 
-static byte Scrap_AlarmLock(void *lock) {
-	Alarm_SetLock(Players_CurAlarm(), *(const int *)lock != 0);
-	return 1;
-}
-
 /* SetLockAlarm(lock); not in the original: a coop party's every member (include/scrap/party.h) */
 API_FN(Scrap, SetLockAlarm) {
 	int lock;
 	if (!Mode_Parse(a, n, "i", &lock)) {
 		return 0;
 	}
-	Party_All(Scrap_AlarmLock, &lock);
-	return 1;
+	return Mode_AlarmLockOn(lock);
 }
 
 /* SetMoney(money) */

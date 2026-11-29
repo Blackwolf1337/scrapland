@@ -1543,9 +1543,8 @@ static byte Cp_HideAt(int i, cEntity *e, double now, const char *why) {
  * holds the alarm) the alarm never fell and the walk stalled there (69 with 8: 2 of 9 runs) */
 static byte Cp_TalkRefused(int i, cEntity *e, cEntity *t, double now) {
 	const cAlarm *al = Players_Alarm(i);
-	char *fn = NULL;
-	if (!Entity_IsType(t, TYEN_WALKCHAR) || WLife(t)->arrow.canUse || !al || !al->on || !Entity_VarS(t, "UseFunc", &fn, 0) ||
-		!fn || !fn[0]) {
+	/* its use function from the arrow (the entity variable UseFunc can only be set) */
+	if (!Entity_IsType(t, TYEN_WALKCHAR) || WLife(t)->arrow.canUse || !al || !al->on || !cPy_Function_Name(&WLife(t)->arrow.onUse)[0]) {
 		g_Coop.pl[i].refusedSince = 0.0;
 		return 0;
 	}

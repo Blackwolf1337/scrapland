@@ -3,6 +3,7 @@
  */
 #include <string.h>
 
+#include "scrap/console.h"
 #include "scrap/crt.h"
 #include "scrap/hashtable.h"
 #include "scrap/objentity.h"
@@ -108,6 +109,14 @@ void cModMove_Link(cModMove *self, const char *name, const char *node) {
 	CHECK(CGameModel_IsLoaded(mod));
 	self->nodeIndex = CGameModel_FindRenderNode(mod, node);
 	CHECK(self->nodeIndex != -1);
+	/* not in the original: a link that still holds another lets it go first (Nto1Node_LinkTo's CHECK ended the game):
+	 * a second scene of an instance that finds an actor of a scene still playing by its name */
+	if (self->link.target) {
+		const cEntity *old = self->link.target;
+		Con_Printf("modmove: %s linked to %s while it was linked to %s\n", self->parent && self->parent->name ? self->parent->name : "?",
+			name, old->name ? old->name : "?");
+		Nto1Node_Unlink(&self->link);
+	}
 	Nto1Node_LinkTo(&ModMove_Obj(link)->mod.head, &self->link);
 }
 

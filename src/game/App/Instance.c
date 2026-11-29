@@ -83,6 +83,8 @@ static struct {
 	byte stdinEnd;
 	char line[INST_LINE];
 	int lineLen;
+	uint64_t alarmUntil[PLAYERS_MAX];	/* test "alarm <player> <level> <secs>": the tick its hold ends */
+	float alarmHold[PLAYERS_MAX];
 } inst = { .port = NET2_DEFAULT_PORT, .maxPlayers = INSTANCE_MAX_PLAYERS, .pvp = 1, .money = INSTANCE_START_MONEY };
 
 byte Instance_ParseParam(const char *param, const char *ext) {
@@ -532,7 +534,8 @@ void Instance_Line(char *line) {
 	if (Viewers_Command(line) || Traffic_Command(line)) {
 		return;
 	}
-	/* tests: "alarm <player> <level>" sets one player's alarm (include/scrap/players.h), "money <player> <n>" its
+	/* tests: "alarm <player> <level> [<secs>]" sets one player's alarm (include/scrap/players.h), with secs again each
+	 * tick for that long of game time (a sentinel's view holds it so), "money <player> <n>" its
 	 * money, "use <player> <entity> [<option>]" makes it use an entity (include/scrap/travel.h), "goto <player>
 	 * <entity> [<dx> <dz>]" puts it next to one (a ship level and standing), "switch <player>" boards a parked ship
 	 * by single player's use of its arrow or parks its ship on the nearest free box (include/scrap/replicate.h
@@ -571,7 +574,12 @@ void Instance_Line(char *line) {
 		Players_Leave(was);
 		return;
 	}
-	if (sscanf(line, "alarm %d %f", &player, &level) == 2) {
+	float hold = 0.0f;
+	if (sscanf(line, "alarm %d %f %f", &player, &level, &hold) >= 2) {
+		if (player >= 0 && player < PLAYERS_MAX) {
+			inst.alarmUntil[player] = hold > 0.0f ? inst.ticks + (uint64_t)(hold * INSTANCE_TICK_HZ) : 0;
+			inst.alarmHold[player] = level;
+		}
 		int was = Players_Enter(player);
 		Alarm_Set(Players_CurAlarm(), level);
 		Con_Printf("instance %s: alarm of player %d %.2f%s\n", inst.id, player, (double)Players_CurAlarm()->value,
@@ -618,6 +626,23 @@ static void Instance_Commands(uint64_t now) {
 	}
 }
 
+/* test: the alarms the test line "alarm" holds, set again each tick until their hold ends */
+static void Instance_AlarmHold(void) {
+	for (int i = 0; i < PLAYERS_MAX; i++) {
+		if (!inst.alarmUntil[i] || !Players_Get(i)) {
+			continue;
+		}
+		if (inst.ticks >= inst.alarmUntil[i]) {
+			inst.alarmUntil[i] = 0;
+			Con_Printf("instance %s: alarm hold of player %d ends\n", inst.id, i);
+			continue;
+		}
+		int was = Players_Enter(i);
+		Alarm_Set(Players_CurAlarm(), inst.alarmHold[i]);
+		Players_Leave(was);
+	}
+}
+
 /* the solo instance runs on the clock of the deterministic test mode (when it is on), the others on the real one */
 static byte Instance_DetClock(void) {
 	return g_InputTape == INPUTTAPE_SOLO && TestDet_On();
@@ -659,6 +684,7 @@ void Instance_Pass(void) {
 	inst.ticks++;
 	uint64_t cpu0 = Plat_ThreadCpuNs();
 	Instance_Commands(now);
+	Instance_AlarmHold();
 	Instance_NetSample(now, now / 1000000);
 	Travel_InstancePass(now / 1000000);
 	if (inst.host) {

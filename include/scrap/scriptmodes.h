@@ -326,6 +326,11 @@ void Mode_RandomVisPoint(nativeVal_t *out);
 /* Scrap.SetAlarm(level) through its seam (cases record it with _bon): the TypeError of "f" for a value that is no
  * number */
 byte Mode_SetAlarm(const nativeVal_t *level);
+/* the alarm level and lock of "the player": in coop's world context every member's, as the party's rule ALL (or the
+ * rule rules.def gives the site Mode_SetAlarm or Mode_SetLockAlarm); Scrap.SetAlarm and SetLockAlarm and the seams'
+ * own paths */
+byte Mode_AlarmSetLevel(float level);
+byte Mode_AlarmLockOn(int lock);
 /* Scrap.Set(name, i) with an int, as the scripts set it (Mode_GVarSetN sets a float) */
 byte Mode_GVarSetI(const char *name, long i);
 

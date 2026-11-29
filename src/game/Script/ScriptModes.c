@@ -27,6 +27,7 @@
 #include "scrap/alarm.h"
 #include "scrap/crt.h"
 #include "scrap/nodesworld.h"
+#include "scrap/party.h"
 #include "scrap/game.h"
 #include "scrap/scheduler.h"
 #include "scrap/scorer.h"
@@ -1605,6 +1606,39 @@ void Mode_RandomVisPoint(nativeVal_t *out) {
 	Native_SetVec(out, (double)p->x, (double)p->y, (double)p->z);
 }
 
+/* the alarm setters of "the player" (Scrap.SetAlarm and SetLockAlarm, and the ports' Mode_SetAlarm and
+ * Mode_SetLockAlarm): in coop's world context every member's (the party's rule ALL, include/scrap/party.h), unless a
+ * read line of rules.def gives the site Mode_SetAlarm or Mode_SetLockAlarm another rule (for the story's mission) */
+static byte Mode_AlarmOne(const char *site) {
+	return Coop_On() && Party_Tag(site, NC_ALL) != NC_ALL;
+}
+
+static byte Mode_AlarmSet(void *level) {
+	Alarm_Set(Players_CurAlarm(), *(const float *)level);
+	return 1;
+}
+
+static byte Mode_AlarmLock(void *lock) {
+	Alarm_SetLock(Players_CurAlarm(), *(const int *)lock != 0);
+	return 1;
+}
+
+byte Mode_AlarmSetLevel(float level) {
+	if (Mode_AlarmOne("Mode_SetAlarm")) {
+		Alarm_Set(Players_CurAlarmAt("Mode_SetAlarm"), level);
+		return 1;
+	}
+	return Party_All(Mode_AlarmSet, &level);
+}
+
+byte Mode_AlarmLockOn(int lock) {
+	if (Mode_AlarmOne("Mode_SetLockAlarm")) {
+		Alarm_SetLock(Players_CurAlarmAt("Mode_SetLockAlarm"), lock != 0);
+		return 1;
+	}
+	return Party_All(Mode_AlarmLock, &lock);
+}
+
 byte Mode_SetAlarm(const nativeVal_t *level) {
 	MODE_SEAM("Scrap", "SetAlarm");
 	if (seam) {
@@ -1614,8 +1648,7 @@ byte Mode_SetAlarm(const nativeVal_t *level) {
 	if (!Native_ArgDouble(level, &d)) {
 		return 0;
 	}
-	Alarm_Set(Players_CurAlarm(), (float)d);
-	return 1;
+	return Mode_AlarmSetLevel((float)d);
 }
 
 byte Mode_GVarSetI(const char *name, long i) {
@@ -1728,8 +1761,7 @@ byte Mode_SetLockAlarm(const nativeVal_t *lock) {
 	if (!Native_ArgInt(lock, &i)) {
 		return 0;
 	}
-	Alarm_SetLock(Players_CurAlarm(), i != 0);
-	return 1;
+	return Mode_AlarmLockOn(i);
 }
 
 byte Mode_SetLockAlarmI(long lock) {

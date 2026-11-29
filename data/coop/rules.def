@@ -46,3 +46,5 @@ gather 160
 # (a living member first: "dead" means every member dead), ALL (a setter for every member), NEAREST, ANY or WORLD.
 # Without a mission the line is the site's rule in every mission; with one only while the story's Mission.Library is
 # that mission. A site without a line has the rule of its row of tools/script/netclass/playerread.tsv.
+# The alarm setters (the scripts' Scrap.SetAlarm and SetLockAlarm and the ports' calls of them) take the rule of the
+# sites Mode_SetAlarm and Mode_SetLockAlarm: ALL, every member's alarm, unless a line here names another rule.

@@ -73,6 +73,8 @@
 										   (TrafficRemovalDist, MaxDistReposAI) */
 #define REP_CHAR_CLEAR 120.0f			/* units a character's place keeps from walls and others */
 #define REP_SHIP_CLEAR 450.0f			/* and a called ship's */
+#define REP_PARK_DROP 6000.0f			/* units below a parking (its dummy stands high) its floor may be */
+#define REP_PARK_STEP 900.0f			/* units between the places tried around a parking for a ship */
 
 typedef struct RepConn {
 	NetRepClient *c;
@@ -230,13 +232,13 @@ static byte Rep_Clear(const vec3_t *p, float clear, const cEntity *skip) {
 	return 1;
 }
 
-/* place k around at (0: at itself, then rings of eight REP_SPOT_STEP apart): on a floor at most drop below, clear of
- * walls and of others by clear (less than height), at height above the floor: 1 with *out */
-static byte Rep_Spot(const vec3_t *at, int k, float drop, float clear, float height, const cEntity *skip,
+/* place k around at (0: at itself, then rings of eight step apart): on a floor at most drop below, clear of walls and
+ * of others by clear (less than height), at height above the floor: 1 with *out */
+static byte Rep_SpotStep(const vec3_t *at, int k, float step, float drop, float clear, float height, const cEntity *skip,
 	vec3_t *out) {
 	vec3_t p = *at, hit;
 	if (k > 0) {
-		float r = REP_SPOT_STEP * (float)(1 + (k - 1) / 8);
+		float r = step * (float)(1 + (k - 1) / 8);
 		float a = (float)((k - 1) % 8) * (M_2PI_F / 8.0f) + (float)((k - 1) / 8) * 0.4f;
 		p.x += r * sinf(a);
 		p.z += r * cosf(a);
@@ -253,6 +255,11 @@ static byte Rep_Spot(const vec3_t *at, int k, float drop, float clear, float hei
 	}
 	*out = c;
 	return 1;
+}
+
+/* place k around at in rings of eight REP_SPOT_STEP apart (Rep_SpotStep) */
+static byte Rep_Spot(const vec3_t *at, int k, float drop, float clear, float height, const cEntity *skip, vec3_t *out) {
+	return Rep_SpotStep(at, k, REP_SPOT_STEP, drop, clear, height, skip, out);
 }
 
 /* the spawn point for a new character: the one with the fewest players near it (in turn among equals), and a
@@ -294,6 +301,33 @@ byte Rep_FreeSpot(const vec3_t *at, int first, vec3_t *out) {
 	for (int k = first; k < REP_SPOT_TRIES; k++) {
 		if (Rep_Spot(at, k, REP_SPAWN_DROP, REP_CHAR_CLEAR, 200.0f, NULL, out)) {
 			return 1;
+		}
+	}
+	return 0;
+}
+
+/* no ship nearer to p than clear on the ground's plane (the floor test of a place may hit a ship's roof) */
+static byte Rep_ClearOfShips(const vec3_t *p, float clear) {
+	for (cEntity *e = cWorld_GetFirstEntity(g_pWorld); e; e = cEntity_Next(e)) {
+		if (e->deadNode.target || !Entity_IsType(e, TYEN_CAR)) {
+			continue;
+		}
+		float dx = e->pos.x - p->x, dz = e->pos.z - p->z, r = clear + WLife(e)->prim.radius;
+		if (dx * dx + dz * dz < r * r) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+byte Rep_FreeShipSpot(const vec3_t *at, vec3_t *out) {
+	/* rings REP_PARK_STEP apart, then half as far apart between them (a small landing place) */
+	for (int pass = 0; pass < 2; pass++) {
+		for (int k = pass; k < REP_SPOT_TRIES; k++) {
+			if (Rep_SpotStep(at, k, pass ? REP_PARK_STEP * 0.5f : REP_PARK_STEP, REP_PARK_DROP, REP_SHIP_CLEAR, 600.0f, NULL, out) &&
+				Rep_ClearOfShips(out, REP_SHIP_CLEAR)) {
+				return 1;
+			}
 		}
 	}
 	return 0;
