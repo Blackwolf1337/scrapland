@@ -503,13 +503,14 @@ static byte Rep_Boardable(int i, cEntity *v) {
 
 /* test: the ship the test switch boards for player i on foot (character e): its own ship (Parking.PlayerShip, the
  * hangar's) while healthy, as single player flies its own, else the nearest healthy parked one, else the nearest one
- * at all; NULL */
+ * at all, not one with the mission arrow (FindDtritusMatrix's lonely mercenary ship: the member that plays the
+ * mission's targets boards it by its own target step, CoopTest.c); NULL */
 static cEntity *Rep_TestBoardShip(int i, cEntity *e) {
 	cEntity *best[2] = { NULL, NULL };
 	float bestD[2] = { 0.0f, 0.0f };
 	cEntity *own = Players_Ship(i);
 	for (cEntity *v = cWorld_GetFirstEntity(g_pWorld); v; v = cEntity_Next(v)) {
-		if (!Rep_Boardable(i, v)) {
+		if (!Rep_Boardable(i, v) || WLife(v)->arrow.canMission) {
 			continue;
 		}
 		int most = 0;

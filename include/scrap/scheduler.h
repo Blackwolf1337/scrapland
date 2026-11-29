@@ -24,6 +24,7 @@ typedef struct cScheduledFunc {
 	 * its context again for the call (PLAYERS_NONE: the world's) */
 	byte player;
 	uint16_t joined;
+	byte party;				/* ScrapC, coop: scheduled while the party saw the player's presentation (Pres_PartyShow) */
 	/* ScrapC: a port entry, its ref and counters (Port_ScheduledOf), else NULL */
 	portSite_t *site;
 } cScheduledFunc;

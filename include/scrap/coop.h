@@ -53,9 +53,11 @@
  * party's hangar (Hangar.iHangarShip of the story) and its own Sputnik at the parking nearest to it when it comes into
  * an outdoor level (Parking.PlayerJoin), boarding a parked ship by the use of its arrow, parking on a box, the hangar
  * screen of its Sputnik and the ship editor on its client. The story's rules on top: the mission's callbacks of
- * boarding and leaving run for the party's pilot (Coop_PilotCallbacks, rules.def pilot), a member that dies in its own
- * ship loses no ship of the party's hangar (single player's death loads the save again), a ship of the scripts it died
- * in goes with it.
+ * boarding and leaving run for the party's pilot (Coop_PilotCallbacks, rules.def pilot; a member boarding the ship the
+ * mission marks as its target takes them over, Coop_PilotTake), what they show (texts, voices, the HUD) goes to the
+ * whole party (include/scrap/pres.h, party show) and the radar and arrow marks are every member's, a member that dies
+ * in its own ship loses no ship of the party's hangar (single player's death loads the save again), a ship of the
+ * scripts it died in goes with it.
  *
  * A level's start of the missions (MissionsFuncs.Init: an outdoor level's challenge race, the mission arrow) without
  * a member yet has a stand-in player at the spawn of the way point (the mission's travel carries it in the story as
@@ -304,6 +306,10 @@ int Coop_MissionPlayer(void);
  * comes): 1 when they run for it; on a coop instance by the party's pilot rule of data/coop/rules.def (pilot first: the
  * first member in a ship has them, its leaving too; pilot each: every member), else always */
 byte Coop_PilotCallbacks(byte boarding);
+/* coop: the current member, boarding while another member is the party's pilot, boarded a ship the mission marks as its
+ * target (the scripts' player is to board it: FindDtritusMatrix's lonely mercenary ship): it becomes the pilot; the old
+ * pilot, whose leave callbacks run first as single player's player leaves one ship for the other, else -1 */
+int Coop_PilotTake(void);
 /* a mission's revival of the player's dead ship (Vehicles.ReSpawnShip of the final fight's and the super deals'
  * RespawnPlayer) runs: always but on a coop instance, where the dead member has a new character already (Death and a
  * failed mission) and its old ship (name) is gone or no member's */

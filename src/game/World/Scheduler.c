@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "scrap/players.h"
+#include "scrap/pres.h"
 #include "scrap/scheduler.h"
 #include "scrap/world.h"
 
@@ -63,6 +64,7 @@ static cScheduledFunc *cScheduledFunc_New(float time, const char *name) {
 	f->site = NULL;
 	f->player = (byte)Players_Current();
 	f->joined = Players_Joined(f->player);
+	f->party = Pres_PartyShown();
 	f->time = time;
 	Str_Copy(f->name, name, sizeof(f->name));
 	return f;
@@ -74,6 +76,9 @@ static void cScheduledFunc_Run(cScheduledFunc *self) {
 	self->active = 0;
 	g_SchedulerCalls[self->site != NULL]++;
 	int prev = Players_EnterJoined(self->player, self->joined);
+	if (self->party) {
+		Pres_PartyShow(1);
+	}
 	if (self->args.type != NV_TUPLE) {
 		ok = Native_Raise(NE_TYPE, "argument list must be a tuple");
 	} else {
@@ -81,6 +86,9 @@ static void cScheduledFunc_Run(cScheduledFunc *self) {
 	}
 	if (!ok) {
 		Native_ErrPrint();
+	}
+	if (self->party) {
+		Pres_PartyShow(0);
 	}
 	Players_Leave(prev);
 	self->active = 1;

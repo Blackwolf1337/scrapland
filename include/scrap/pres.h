@@ -17,6 +17,12 @@
  *   PRES_PLAYER  the current player's context (include/scrap/players.h); in the world's context every player
  *   PRES_PARTY   coop: every player of the instance; else PRES_PLAYER
  *   PRES_LEVEL   every player of the instance
+ *   PRES_SHOWN   what the scripts show the player (texts, 2D sounds, voices, the monitor's head): PRES_PLAYER; on a
+ *                coop instance while the party sees the player's presentation (Pres_PartyShow) every member
+ *
+ * Party show (coop): the mission's callbacks of the party's pilot (Coop_PilotCallbacks) run in the pilot's context
+ * (the scripts read its entity and ship) but what they show is the party's: PRES_SHOWN goes to every member and the
+ * scorer the scripts get (Scorer_Get) is the world's, whose items every member gets; the calls they schedule keep it.
  *
  * What a replica derives from replicated state is not sent: the sound items of entities (cSound, their variables are in
  * the journal), the positional sets (the client's level makes them), the presentation events of the action layers
@@ -52,7 +58,8 @@ typedef enum {
 	PRES_NEAR,
 	PRES_PLAYER,
 	PRES_PARTY,
-	PRES_LEVEL
+	PRES_LEVEL,
+	PRES_SHOWN
 } presTo_t;
 
 enum {
@@ -216,6 +223,10 @@ void Pres_SoundPos(const struct cSoundDesc *d, const vec3_t *pos);
 void Pres_SoundAt(const char *name, const vec3_t *pos, int volume);
 void Pres_Sound3D(const char *name, const struct cSoundDesc *d);
 void Pres_Sound2D(const char *name, int volume, int pan);
+/* coop: on 1 / off 0 (nested): what a player's context shows goes to the party (the header's party show) */
+void Pres_PartyShow(byte on);
+/* the party show is on and the instance plays the coop story */
+byte Pres_PartyShown(void);
 void Pres_VoiceOpen(const char *file, int voice, int arg);
 void Pres_Talk(const char *file, const char *speaker, int arg);
 void Pres_VoicePlay(int voice);

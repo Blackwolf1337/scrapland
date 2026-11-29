@@ -118,6 +118,7 @@ static struct {
 	int skel;						/* depth of the HUD skeleton modules */
 	int skelMission;				/* the skel depth when a mission's module runs inside it (its scorer: no skeleton) */
 	int calls;						/* depth of the scripts' calls */
+	int party;						/* depth of Pres_PartyShow */
 	const char *callMod[PRES_CALLS], *callFunc[PRES_CALLS];
 	char site[96];
 	const struct cSoundDesc *posDesc;	/* the description cSoundDesc_SetPos computed last, its place and volume */
@@ -217,6 +218,9 @@ static void Pres_Views(void) {
 static uint64_t Pres_Audience(presTo_t to, const vec3_t *pos) {
 	uint64_t m = 0;
 	int cur = Players_Current();
+	if (to == PRES_SHOWN) {
+		to = Pres_PartyShown() ? PRES_PARTY : PRES_PLAYER;
+	}
 	if (to == PRES_PARTY && !Coop_On()) {
 		to = PRES_PLAYER;
 	}
@@ -244,6 +248,17 @@ static uint64_t Pres_Audience(presTo_t to, const vec3_t *pos) {
 		}
 	}
 	return m;
+}
+
+void Pres_PartyShow(byte on) {
+	pres.party += on ? 1 : pres.party > 0 ? -1 : 0;
+}
+
+static byte Pres_InSkel(void);
+
+/* (not while a HUD skeleton module builds the player's own HUD: that stays on its HUD model) */
+byte Pres_PartyShown(void) {
+	return pres.party > 0 && Coop_On() && !Pres_InSkel();
 }
 
 static byte Pres_BeginTo(uint64_t to, int op) {
@@ -703,7 +718,7 @@ void Pres_Sound3D(const char *name, const cSoundDesc *d) {
 }
 
 void Pres_Sound2D(const char *name, int volume, int pan) {
-	if (!Pres_Out() || !Pres_Begin(PRES_PLAYER, NULL, PRES_O_SOUND2D)) {
+	if (!Pres_Out() || !Pres_Begin(PRES_SHOWN, NULL, PRES_O_SOUND2D)) {
 		return;
 	}
 	Pres_PutStr(name);
@@ -716,7 +731,7 @@ void Pres_Sound2D(const char *name, int volume, int pan) {
 /* a voice: in a player's context to that player (the talk voice of a speaker goes to each player that hears it in
  * its context, Sound_PlayVoice), in the world's to every player */
 static byte Pres_BeginVoice(int op) {
-	return Pres_Out() && Pres_Begin(PRES_PLAYER, NULL, op);
+	return Pres_Out() && Pres_Begin(PRES_SHOWN, NULL, op);
 }
 
 void Pres_VoiceOpen(const char *file, int voice, int arg) {
@@ -1099,7 +1114,7 @@ static float Pres_EndTime(float left) {
 }
 
 void Pres_MsgText(const char *text, float time, const char *font) {
-	if (!Pres_Out() || !Pres_Begin(PRES_PLAYER, NULL, PRES_O_MSGTEXT)) {
+	if (!Pres_Out() || !Pres_Begin(PRES_SHOWN, NULL, PRES_O_MSGTEXT)) {
 		return;
 	}
 	Pres_PutStr(text);
@@ -1109,7 +1124,7 @@ void Pres_MsgText(const char *text, float time, const char *font) {
 }
 
 void Pres_LabelText(const char *text, float time) {
-	if (!Pres_Out() || !Pres_Begin(PRES_PLAYER, NULL, PRES_O_LABELTEXT)) {
+	if (!Pres_Out() || !Pres_Begin(PRES_SHOWN, NULL, PRES_O_LABELTEXT)) {
 		return;
 	}
 	Pres_PutStr(text);
@@ -1118,7 +1133,7 @@ void Pres_LabelText(const char *text, float time) {
 }
 
 void Pres_SpeechText(const char *text, float time, int r, int g, int b) {
-	if (!Pres_Out() || !Pres_Begin(PRES_PLAYER, NULL, PRES_O_SPEECH)) {
+	if (!Pres_Out() || !Pres_Begin(PRES_SHOWN, NULL, PRES_O_SPEECH)) {
 		return;
 	}
 	Pres_PutStr(text);
@@ -1130,7 +1145,7 @@ void Pres_SpeechText(const char *text, float time, int r, int g, int b) {
 }
 
 void Pres_SpeechCancel(float time) {
-	if (Pres_Out() && Pres_Begin(PRES_PLAYER, NULL, PRES_O_SPEECHCANCEL)) {
+	if (Pres_Out() && Pres_Begin(PRES_SHOWN, NULL, PRES_O_SPEECHCANCEL)) {
 		Pres_PutFloat(time);
 		Pres_Send();
 	}
@@ -1145,7 +1160,7 @@ void Pres_Chat(const char *text, uint32_t color) {
 }
 
 void Pres_HeadMonitor(const char *model, const char *name, int index) {
-	if (Pres_Out() && Pres_Begin(PRES_PLAYER, NULL, PRES_O_HEAD)) {
+	if (Pres_Out() && Pres_Begin(PRES_SHOWN, NULL, PRES_O_HEAD)) {
 		Pres_PutStr(model);
 		Pres_PutStr(name);
 		Pres_PutInt(index);

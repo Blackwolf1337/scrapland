@@ -448,6 +448,16 @@ byte Coop_PilotCallbacks(byte boarding) {
 	return 1;
 }
 
+int Coop_PilotTake(void) {
+	int i = Players_Current(), from = g_Coop.pilot;
+	if (!Coop_On() || i < 0 || i >= PLAYERS_MAX || from < 0 || from == i) {
+		return -1;
+	}
+	Con_Printf("coop: player %d into the mission's target: the callbacks go from player %d to it\n", i, from);
+	g_Coop.pilot = i;
+	return from;
+}
+
 /* player i asks to go to its party's leader (the coordinator knows where it plays) */
 void Cp_ToLeader(int i) {
 	uint8_t buf[NET2_KEY_SIZE + 4];

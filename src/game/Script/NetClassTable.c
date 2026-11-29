@@ -636,7 +636,7 @@ static const netClassRow_t nc_entvar[] = {
 	{ "isInit", NC_SERVER_ONLY },
 	{ "isLocalLogic", NC_SERVER_ONLY },
 	{ "isWalking", NC_STATE },
-	{ "isWpn#", NC_SIM },
+	{ "isWpn#", NC_STATE },
 	{ "nBatteries", NC_STATE },
 	{ "nSwarm", NC_SIM },
 	{ "nWayPoint", NC_CLIENT_ONLY },

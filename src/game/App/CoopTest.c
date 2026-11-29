@@ -83,6 +83,11 @@
 #define CP_WORLD_OUT 2000.0f		/* test: units out of that box a test player is put back */
 #define CP_WORLD_EDGE 200.0f		/* test: units a placed player keeps from the box of the level's grid of points */
 #define CP_LIFE_LOW 60				/* test: percent of its most life under which a ship takes a life box */
+#define CP_BACK_LOW 60				/* test: percent of its most life under which a ship without a life box falls back */
+#define CP_BACK_UP 90				/* test: percent of its regeneration's most (MinLife) at which it fights again */
+#define CP_BACK_FAR 12000.0f		/* test: units from the nearest foe it keeps while it falls back */
+#define CP_BACK_MAX 30.0			/* test: s it falls back at most (then another ship, Cp_NewShip) */
+#define CP_BACK_GAP 20.0			/* test: s after a fall back before the next */
 #define CP_HIDE_SECS 90.0			/* test: s a character low on life hides from the police at most */
 #define CP_HIDE_FAR 6000.0f			/* test: units a hiding place is from the character at least */
 #define CP_SWAP_GAP 12.0			/* test: s between two changes of a ship low on life without a life box */
@@ -90,7 +95,6 @@
 #define CP_SHIPLESS 20.0			/* test: s on foot without the ship it asks for before it is put at a spawn */
 #define CP_AMMO_FILL 30.0			/* test: s between two fills of its ammo where the level has no ammo box */
 #define CP_SWITCH_GAP 8.0			/* test: s between two switches (single player's boarding and parking take that long) */
-#define CP_PILOT_WAIT 10.0			/* test: s a helper waits on foot for the mission's member to board first */
 #define CP_FIGHT_USELESS 10.0		/* test: s a weapon fires at a target near ahead that loses no life: not taken again */
 #define CP_FIGHT_RED "red"			/* test: the fight list of all the red ones (or enemies) of the level */
 #define CP_POSSESS_SECS 90.0		/* test: a possession is given up after this */
@@ -296,6 +300,8 @@ static void Cp_FightUseless(int i, cEntity *t, int w, byte firing, double now) {
 }
 
 static void Cp_InWorld(vec3_t *p);
+static cEntity *Cp_LifeBox(cEntity *e);
+static byte Cp_ShipFoe(cEntity *v);
 
 /* test: player i's automatic player into a ship on foot, out of its ship in one, by single player's flows (the
  * instance's test switch, Replicate.c Rep_TestSwitch: the use of a parked ship's arrow, the parking on a box); once in
@@ -303,17 +309,6 @@ static void Cp_InWorld(vec3_t *p);
 static void Cp_Switch(int i, double now) {
 	if (now - g_Coop.pl[i].switchAt < CP_SWITCH_GAP) {
 		return;
-	}
-	/* a helper boards after the member that plays the mission's targets (the first member in a ship gets the boarding
-	 * callbacks: FindDtritusMatrix's radar went to a helper of eight that boarded first, the member never saw the
-	 * matrix), as players let their mission's player go first */
-	if (g_Coop.pl[i].autoOn == 2 && g_Coop.pilot < 0 && now - g_Coop.pl[i].helperSince < CP_PILOT_WAIT) {
-		for (int j = 0; j < PLAYERS_MAX; j++) {
-			cEntity *m = g_Coop.pl[j].autoOn == 1 && Rep_PlayerConn(j) >= 0 ? Players_Get(j) : NULL;
-			if (m && NetPl_Kind(m) == NETREP_CHAR) {
-				return;
-			}
-		}
 	}
 	g_Coop.pl[i].switchAt = now;
 	Rep_TestSwitch(i);
@@ -409,6 +404,22 @@ static byte Cp_FightLife(int i, cEntity *e, double now) {
 		now - g_Coop.pl[i].lifeBoxAt < CP_AMMO_GAP) {
 		return 0;
 	}
+	cEntity *box = Cp_LifeBox(e);
+	if (!box) {
+		/* no life box (the story's levels have none): it parks the ship and takes another one (a healthy parked one
+		 * first, Replicate.c Rep_TestSwitch) */
+		return Cp_NewShip(i, e, now, "life");
+	}
+	g_Coop.pl[i].lifeBoxAt = now;
+	e->pos = (vec3_t){ box->pos.x, box->pos.y + 200.0f, box->pos.z };
+	Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
+	Rep_Placed(i);
+	Con_Printf("coop: player %d: life %d of %d: life box %s\n", i, WLife(e)->life, most, box->name);
+	return 1;
+}
+
+/* test: the nearest life box of the level that is there (not taken), NULL */
+static cEntity *Cp_LifeBox(cEntity *e) {
 	cEntity *box = NULL;
 	float best = 0.0f;
 	for (cEntity *b = cWorld_GetFirstEntity(g_pWorld); b; b = cEntity_Next(b)) {
@@ -423,16 +434,57 @@ static byte Cp_FightLife(int i, cEntity *e, double now) {
 			best = d;
 		}
 	}
-	if (!box) {
-		/* no life box (the story's levels have none): it parks the ship and takes another one (a healthy parked one
-		 * first, Replicate.c Rep_TestSwitch) */
-		return Cp_NewShip(i, e, now, "life");
+	return box;
+}
+
+/* test: player i's ship e under CP_BACK_LOW percent of its most life where the level has no life box (the story's levels)
+ * falls back from the flying ships that are no friends (Cp_ShipFoe: its foes, the police the alarm sends) to CP_BACK_FAR
+ * from the nearest, away from them all, and holds its fire until single player's regeneration (src/game/Logic/ShipRegen.c:
+ * a point every 0.1 s after 3 s without a loss, up to the ship's MinLife) gave it CP_BACK_UP percent of that back, as a
+ * player breaks off a fight; at most CP_BACK_MAX s; 1 while it falls back */
+static byte Cp_FallBack(int i, cEntity *e, double now) {
+	int most = 0, cap = Veh(e)->minLife, life = WLife(e)->life;
+	if (g_Coop.pl[i].backSince > 0.0) {
+		if (life * 100 >= cap * CP_BACK_UP || now - g_Coop.pl[i].backSince >= CP_BACK_MAX) {
+			Con_Printf("coop: player %d fights again (life %d of %d)\n", i, life, cap);
+			g_Coop.pl[i].backSince = 0.0;
+			g_Coop.pl[i].backDone = now;
+			return 0;
+		}
+	} else {
+		if (g_Coop.pl[i].follow || !Entity_VarI(e, "MaxLife", &most, 0) || most <= 0 || life * 100 >= most * CP_BACK_LOW ||
+			cap <= life || now - g_Coop.pl[i].backDone < CP_BACK_GAP || Cp_LifeBox(e)) {
+			return 0;
+		}
+		g_Coop.pl[i].backSince = now;
+		Con_Printf("coop: player %d: life %d of %d, no life box: falls back to regenerate\n", i, life, most);
 	}
-	g_Coop.pl[i].lifeBoxAt = now;
-	e->pos = (vec3_t){ box->pos.x, box->pos.y + 200.0f, box->pos.z };
-	Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
-	Rep_Placed(i);
-	Con_Printf("coop: player %d: life %d of %d: life box %s\n", i, WLife(e)->life, most, box->name);
+	cEntity *f = NULL;
+	float best = 0.0f, ax = 0.0f, az = 0.0f;
+	for (cEntity *v = cWorld_GetFirstEntity(g_pWorld); v; v = cEntity_Next(v)) {
+		if (v == e || !v->active || v->deadNode.target || !Cp_ShipFoe(v) || Players_Of(v) >= 0 || WLife(v)->life <= 0) {
+			continue;
+		}
+		float dx = e->pos.x - v->pos.x, dz = e->pos.z - v->pos.z, d = sqrtf(dx * dx + dz * dz);
+		if (d >= CP_BACK_FAR * 1.5f || d < 1.0f) {
+			continue;
+		}
+		ax += dx / (d * d);
+		az += dz / (d * d);
+		if (!f || d < best) {
+			f = v;
+			best = d;
+		}
+	}
+	if (f && best < CP_BACK_FAR * 0.7f) {
+		float a = sqrtf(ax * ax + az * az);
+		ax = a > 0.0f ? ax / a : 1.0f;
+		az = a > 0.0f ? az / a : 0.0f;
+		e->pos = (vec3_t){ f->pos.x + ax * CP_BACK_FAR, f->pos.y + 300.0f, f->pos.z + az * CP_BACK_FAR };
+		Cp_InWorld(&e->pos);
+		Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
+		Rep_Placed(i);
+	}
 	return 1;
 }
 
@@ -562,6 +614,9 @@ static void Cp_Fight(int i, NetRepInput *in, double back) {
 	}
 	if (kind == NETREP_CHAR) {
 		Cp_TestMelee(i, in, t, d, now);
+		return;
+	}
+	if (kind == NETREP_SHIP && Cp_FallBack(i, e, now)) {
 		return;
 	}
 	if (d > (g_Coop.pl[i].follow ? CP_FOLLOW_FAR : CP_FIGHT_FAR) && now - g_Coop.pl[i].fightSince >= (g_Coop.pl[i].follow ? 0.5 : 1.0)) {
@@ -2105,7 +2160,6 @@ byte Coop_Command(const char *line) {
 		g_Coop.pl[i].autoAt[0] = 0;
 		g_Coop.pl[i].autoUse = 0.0;
 		g_Coop.pl[i].fightAt[0] = 0;
-		g_Coop.pl[i].helperSince = Instance_Time();
 		Con_Printf("coop: player %d plays the mission's targets%s\n", i, !on ? ": off" : on == 2 ? ": fights only" : "");
 		return 1;
 	}

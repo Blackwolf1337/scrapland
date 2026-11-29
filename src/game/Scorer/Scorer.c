@@ -670,8 +670,9 @@ static cScorer *g_Scorers;
 
 cScorer *Scorer_Get(int player) {
 	if (player < 4 && player >= 0) {
-		/* an instance: scorer 0 of a player's context is that player's HUD model (include/scrap/pres.h) */
-		if (g_PresHud && !player && Players_Current() != PLAYERS_NONE) {
+		/* an instance: scorer 0 of a player's context is that player's HUD model, the world's while the party sees it
+		 * (include/scrap/pres.h) */
+		if (g_PresHud && !player && Players_Current() != PLAYERS_NONE && !Pres_PartyShown()) {
 			return Pres_HudModel(-1);
 		}
 		return &g_Scorers[player];

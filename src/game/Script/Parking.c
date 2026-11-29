@@ -196,15 +196,40 @@ static byte Pk_Callback(const char *name) {
 	return ok;
 }
 
+/* coop: the current member's entity (the ship it boarded) is a target of the mission */
+static byte Pk_OwnIsTarget(void) {
+	modeVals_t t = { .n = 0 };
+	nativeVal_t *r = Mode_V(&t);
+	cEntity *e = Players_Get(Players_Current());
+	int target = e && e->name && Mode_Import("MissionsFuncs") &&
+		PORT_CALL(MissionsFuncs, IsCharMissionObjective, r, "s", e->name) ? Native_True(r) : 0;
+	return Mode_Done(&t, target > 0);
+}
+
+static byte Pk_LeaveCallbacks(void) {
+	return Pk_Callback("SwitchCharMissionCallback") && Pk_Callback("SwitchCharMissionCallbackAux");
+}
+
 /* the mission's callbacks of boarding (boarding 1: SwitchVehicleMissionCallback and its Aux) or of leaving a ship (0:
  * SwitchCharMissionCallback and its Aux); not in the original: on a coop instance only for the party's pilot
- * (Coop_PilotCallbacks) */
+ * (Coop_PilotCallbacks) or a member boarding the mission's target (Coop_PilotTake: the old pilot's leave callbacks
+ * first), what they show goes to the whole party (include/scrap/pres.h, party show) */
 static byte Pk_SwitchCallbacks(byte boarding) {
-	if (!Coop_PilotCallbacks(boarding)) {
+	int from = -1;
+	if (!Coop_PilotCallbacks(boarding) && !(boarding && Pk_OwnIsTarget() && (from = Coop_PilotTake()) >= 0)) {
 		return 1;
 	}
-	return boarding ? Pk_Callback("SwitchVehicleMissionCallback") && Pk_Callback("SwitchVehicleMissionCallbackAux") :
-		Pk_Callback("SwitchCharMissionCallback") && Pk_Callback("SwitchCharMissionCallbackAux");
+	Pres_PartyShow(1);
+	byte ok = 1;
+	if (from >= 0) {
+		int was = Players_Enter(from);
+		ok = Pk_LeaveCallbacks();
+		Players_Leave(was);
+	}
+	ok = ok && (boarding ? Pk_Callback("SwitchVehicleMissionCallback") && Pk_Callback("SwitchVehicleMissionCallbackAux") :
+		Pk_LeaveCallbacks());
+	Pres_PartyShow(0);
+	return ok;
 }
 
 /* SSound.OpenVoice(Scrap.Get("StreamPath") + OutSound.<sound>, 1) and PlayVoiceChannel(1) 0.3 s later */
@@ -311,6 +336,18 @@ static byte Pk_UseShipN(const nativeVal_t *const *a, nativeVal_t *out) {
 	}
 	if (!Pk_Ent(a[0], w) || !Pk_Ent(a[1], v) || !Mode_VObjRead(w, "UsrControl", x)) {
 		return Mode_Done(&t, 0);
+	}
+	/* not in the original: on an instance a character that cannot drive (not in Chars.CanDriveList) boards no ship.
+	 * Single player's doors to the outdoor levels refuse such a character (Doors.c), an instance's travels do not (a
+	 * coop member that came back as the story's Messenger), and its pilot model would not exist (P_Messenger: a
+	 * fatal error of the instance) */
+	if (Net_Side() == NET_INSTANCE) {
+		nativeVal_t *can = Mode_V(&t);
+		int d = Mode_Import("Chars") && PORT_CALL(Chars, CanDrive, can, "v", w) ? Native_True(can) : -1;
+		if (d <= 0) {
+			Con_Printf("instance: %s cannot drive, it boards no ship\n", a[0]->type == NV_STR ? Native_Text(a[0]) : "?");
+			return Mode_Done(&t, d == 0);
+		}
 	}
 	int c = Mode_CmpI(x, "!=", 0);
 	if (c) {

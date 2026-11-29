@@ -4,13 +4,14 @@
  * RegenerationStartTime (RegenerationCharStartTime), twice as fast in the easy game and never in the hard one or in
  * a split screen or network game. The ship of SLogic.SetShipToRegenerate gets its points from its own speeds (from
  * speed at LifeToLaunchCallback up to endSpeed at full life), LifeReachedCallback(name, 1 / -1) when it passes
- * LifeToLaunchCallback, and its life shows in the scorer item RegenerationItem. On a coop instance each member
- * regenerates as the player.
+ * LifeToLaunchCallback, and its life shows in the scorer item RegenerationItem. On an instance with single player's
+ * flows (coop, sandbox, free roam; not the PvP modes, the original's network game) each player regenerates as the
+ * single player's player.
  */
-#include "scrap/coop.h"
 #include "scrap/gvar.h"
 #include "scrap/fxvehicle.h"
 #include "scrap/logic.h"
+#include "scrap/play.h"
 #include "scrap/players.h"
 #include "scrap/replicate.h"
 #include "scrap/scorer.h"
@@ -172,12 +173,14 @@ static void ShipRegen_Player(float *time, byte *noLoss, int *life, cEntity *usr,
 	*life = WLife(usr)->life;
 }
 
-/* not in the original: on a coop instance each living member regenerates as single player's player (the instance has
- * no user entity, so before the members got no point back) */
+/* not in the original: on an instance with single player's flows each living player regenerates as single player's
+ * player (the instance has no user entity), from the state ShipRegen_ctor gives single player's at each join of its
+ * slot */
 static struct {
 	float time;
 	byte noLoss;
 	int life;
+	uint16_t joined;				/* the slot's join it is of (Players_Joined), 0 none yet */
 } g_MemberRegen[PLAYERS_MAX];
 
 void ShipRegen_Update(cShipRegen *self, float dt) {
@@ -187,12 +190,19 @@ void ShipRegen_Update(cShipRegen *self, float dt) {
 	if (self->ship) {
 		ShipRegen_UpdateShip(self, dt);
 	}
-	if (Coop_On()) {
+	if (Rep_SpFlows()) {
 		for (int i = 0; i < PLAYERS_MAX; i++) {
 			cEntity *e = Players_Get(i);
-			if (e && Rep_PlayerConn(i) >= 0 && !Rep_PlayerDead(i)) {
-				ShipRegen_Player(&g_MemberRegen[i].time, &g_MemberRegen[i].noLoss, &g_MemberRegen[i].life, e, dt);
+			if (!e || Rep_PlayerConn(i) < 0 || Rep_PlayerDead(i)) {
+				continue;
 			}
+			if (g_MemberRegen[i].joined != Players_Joined(i)) {
+				g_MemberRegen[i].joined = Players_Joined(i);
+				g_MemberRegen[i].time = g_RegenerationTimeRate;
+				g_MemberRegen[i].life = g_StdMaxLife;
+				g_MemberRegen[i].noLoss = 0;
+			}
+			ShipRegen_Player(&g_MemberRegen[i].time, &g_MemberRegen[i].noLoss, &g_MemberRegen[i].life, e, dt);
 		}
 		return;
 	}
