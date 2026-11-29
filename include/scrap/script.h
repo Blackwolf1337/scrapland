@@ -477,6 +477,8 @@ extern const portFn_t g_CharConversorMethods[];
  * it, then the world's part of ExitCharConversor; cls "" (Escape) that part only. 0 when cls is not available (nothing
  * changed), 1 else (an error of the scripts printed) */
 byte CharConversor_Pick(const char *cls);
+/* not in the original: cls is a class of the current player's Conversor.AvailableChars */
+byte CharConversor_Available(const char *cls);
 /* not in the original: the price HangarTab.ComputeShipTotalCost gives the ship of a hangar's save variable text (a
  * ship made hidden at ShipEdit.editShipPosDummy as CreateShipFromSaveVar makes it, priced, removed; include/scrap/
  * uichan.h checks a ship editor's transaction with it); *cost 0 for an empty hangar. 0 when there is no editor in the

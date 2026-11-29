@@ -193,6 +193,29 @@ void Coop_LevelChar(const char *level) {
 	}
 }
 
+/* single player comes into an outdoor level only with a character that can drive (Chars.CanDriveList): its doors
+ * refuse another one and a mission's level change makes it Dtritus (Mission_MeetBoss.SetNextMission). A member that
+ * its party's travel takes along, or whose saved class is such a character, comes in as Dtritus (a messenger of
+ * GetAuthorization came along into Press and then into DownTown, where it could board no ship) */
+static void Cp_DriverChar(int i) {
+	const char *cls = Faction_CharClass(i);
+	nativeVal_t l, c;
+	if (!cls || !strcmp(cls, "Dtritus") || !Sputniks_Outdoor() || !Mode_Import("Chars")) {
+		Native_ErrClear();
+		return;
+	}
+	Native_SetNone(&l);
+	Native_SetStr(&c, cls);
+	int in = Mode_ModGet("Chars", "CanDriveList", &l) && l.type != NV_NONE ? Native_Contains(&l, &c) : -1;
+	Native_Free(&l);
+	Native_Free(&c);
+	Native_ErrClear();
+	if (in == 0) {
+		Con_Printf("coop: player %d enters the outdoor level as Dtritus: its %s cannot drive\n", i, cls);
+		Faction_SetChar(i, "Dtritus");
+	}
+}
+
 void Coop_EnterChar(int i) {
 	if (!Coop_On() || Net_Side() != NET_INSTANCE || i < 0 || i >= PLAYERS_MAX) {
 		return;
@@ -201,6 +224,8 @@ void Coop_EnterChar(int i) {
 		Con_Printf("coop: player %d enters as %s, the character the level's scripts made the player\n", i,
 			g_Coop.levelChar);
 		Faction_SetChar(i, g_Coop.levelChar);
+	} else {
+		Cp_DriverChar(i);
 	}
 	const char *cls = Faction_CharClass(i);
 	Str_Copy(g_Coop.pl[i].entryChar, cls ? cls : "", sizeof(g_Coop.pl[i].entryChar));
@@ -814,8 +839,40 @@ static byte Cp_DealDeathHook(void) {
 	return has;
 }
 
+/* the class of member i's next character after its death in e, as single player's death gives it
+ * (MissionsFuncs.SinglePlayerDeath, then its way point): on foot the dead character's class (the way point saves it);
+ * in a ship its character's (Char), a Gear as a Police, one not in Conversor.AvailableChars as Dtritus (as Berto without
+ * D-Tritus' matrix); the level's start then makes the player its own character (the bishop of GDB: levelChar) */
+static void Cp_DeathChar(int i, cEntity *e) {
+	const char *cls = Faction_CharClass(i), *to = cls;
+	if (!cls) {
+		return;
+	}
+	if (g_Coop.levelChar[0]) {
+		to = g_Coop.levelChar;
+	} else if (NetPl_Kind(e) == NETREP_SHIP && SaveVar_Get("Conversor.AvailableChars")) {
+		if (!strcmp(to, "Gear")) {
+			to = "Police";
+		}
+		if (!CharConversor_Available(to)) {
+			to = CharConversor_Available("Dtritus") ? "Dtritus" : "Berto";
+		}
+	}
+	if (strcmp(to, cls)) {
+		Con_Printf("coop: player %d died as %s: it comes back as %s\n", i, cls, to);
+		Faction_SetChar(i, to);
+	}
+}
+
 void Coop_Died(int i, cEntity *e) {
-	if (!Coop_On() || g_Coop.partyDead) {
+	if (!Coop_On()) {
+		return;
+	}
+	/* a dead member is held by no flow of the scripts: its new character comes (the scripts had taken the character
+	 * that died then, and the member waited for it for good: 62 with 8, at the matrix) */
+	g_Coop.pl[i].held[0] = 0;
+	Cp_DeathChar(i, e);
+	if (g_Coop.partyDead) {
 		return;
 	}
 	/* a mission of rules.def's memberdeath list or a super deal's mode that drops the baton or the flag (a member that

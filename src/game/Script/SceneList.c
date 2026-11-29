@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "scrap/actions.h"
+#include "scrap/console.h"
 #include "scrap/crt.h"
 #include "scrap/game.h"
 #include "scrap/scenelist.h"
@@ -144,6 +145,21 @@ byte SceneList_Load(const sceneInfo_t *s) {
 	}
 	if (SceneList_Loaded(s->scene)) {
 		return 1;
+	}
+	/* a scene that played once in this level: its end deleted the class Scene<scene> and its local actors, but the
+	 * classes of its actors (<scene><actor>, Scene.BaseAddActor) stay, and a second load defines them again: the fatal
+	 * check of ActClassList (Prolog1 again after Prolog2 by the test verb). The story loads each scene once a level */
+	for (const char *a = s->actors; a && *a;) {
+		char name[0x60];
+		size_t len = strcspn(a, ", ");
+		Str_PrintfQuiet(name, sizeof(name), "%s%.*s", s->scene, (int)len, a);
+		if (len && g_pActClassList && cActClassList_Get(g_pActClassList, name)) {
+			Con_Printf("scenes: %s played before in this level (its actor class %s is still there): not loaded again\n",
+				s->scene, name);
+			return 0;
+		}
+		a += len;
+		a += strspn(a, ", ");
 	}
 	SceneList_Chars(s);
 	if (!SceneList_Import(s->module)) {

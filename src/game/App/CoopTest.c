@@ -1119,6 +1119,13 @@ static byte Cp_WalkStep(int i, NetRepInput *in, cEntity *e, cEntity *t, double n
 				best = vd;
 			}
 		}
+		cEntity *who = !back && g_Coop.pl[i].walk && g_Coop.pl[i].walkWho[0] && !g_Coop.pl[i].follower[0] ?
+			World_FindEntity(g_Coop.pl[i].walkWho) : NULL;
+		if (who && who->active && Entity_IsType(who, TYEN_WITH_LIFE) && WLife(who)->life > 0) {
+			/* the one the test line names follows no one (it stopped where a member that died left it, TalkToBoss'
+			 * human: he follows only a near D-Tritus): it is the follower to go back to */
+			Str_Copy(g_Coop.pl[i].follower, who->name, sizeof(g_Coop.pl[i].follower));
+		}
 		if (back) {
 			Str_Copy(g_Coop.pl[i].follower, back->name, sizeof(g_Coop.pl[i].follower));
 			g_Coop.pl[i].walkBack = 0.0;
@@ -1470,6 +1477,8 @@ static cEntity *Cp_Conversor(const cEntity *e) {
 /* test: player i's character e low on life (CP_LIFE_LOW percent of the most it had) while the police is after it, the
  * party's last living member, hides as a player runs off: at a player spawn of the level far from it (put there, as a
  * walker that knows the way) until its alarm falls, CP_HIDE_SECS at most; 1 while it hides */
+static byte Cp_HideAt(int i, cEntity *e, double now, const char *why);
+
 static byte Cp_Hide(int i, cEntity *e, double now) {
 	const cAlarm *al = Players_Alarm(i);
 	float life = WLife(e)->life;
@@ -1496,6 +1505,14 @@ static byte Cp_Hide(int i, cEntity *e, double now) {
 			return 0;
 		}
 	}
+	char why[96];
+	Str_PrintfQuiet(why, sizeof(why), "life %.0f of %.0f with the police after it", (double)life, (double)g_Coop.pl[i].lifeTop);
+	return Cp_HideAt(i, e, now, why);
+}
+
+/* test: player i's character e at the player spawn of the level farthest from it (CP_HIDE_FAR at least), hiding until
+ * its alarm falls (Cp_Hide's first part); 0 without such a place */
+static byte Cp_HideAt(int i, cEntity *e, double now, const char *why) {
 	char name[CP_NAME], best[CP_NAME];
 	vec3_t pos, ang, at = e->pos;
 	float bestD = CP_HIDE_FAR * CP_HIDE_FAR;
@@ -1516,9 +1533,32 @@ static byte Cp_Hide(int i, cEntity *e, double now) {
 	e->pos = (vec3_t){ at.x, at.y + 50.0f, at.z };
 	Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };
 	Rep_Placed(i);
-	Con_Printf("coop: player %d (auto): life %.0f of %.0f with the police after it: hides at %s\n", i, (double)life,
-		(double)g_Coop.pl[i].lifeTop, best);
+	Con_Printf("coop: player %d (auto): %s: hides at %s\n", i, why, best);
 	return 1;
+}
+
+/* test: a character to talk to (its UseFunc) whose arrow refuses player i's use while its alarm is on (the walkers'
+ * logic: no talk while the player's alarm is on) is left after CP_ALARM_WAIT s: it hides until the alarm falls, as a
+ * player goes out of sight. Standing next to TalkToBoss' boss in the view of a sentinel or a gear (the alarm level 0
+ * holds the alarm) the alarm never fell and the walk stalled there (69 with 8: 2 of 9 runs) */
+static byte Cp_TalkRefused(int i, cEntity *e, cEntity *t, double now) {
+	const cAlarm *al = Players_Alarm(i);
+	char *fn = NULL;
+	if (!Entity_IsType(t, TYEN_WALKCHAR) || WLife(t)->arrow.canUse || !al || !al->on || !Entity_VarS(t, "UseFunc", &fn, 0) ||
+		!fn || !fn[0]) {
+		g_Coop.pl[i].refusedSince = 0.0;
+		return 0;
+	}
+	if (g_Coop.pl[i].refusedSince <= 0.0) {
+		g_Coop.pl[i].refusedSince = now;
+	}
+	if (now - g_Coop.pl[i].refusedSince < CP_ALARM_WAIT) {
+		return 0;
+	}
+	char why[96];
+	Str_PrintfQuiet(why, sizeof(why), "%s refuses its talk while its alarm is on", t->name);
+	g_Coop.pl[i].refusedSince = 0.0;
+	return Cp_HideAt(i, e, now, why);
 }
 
 /* test: the member whose ship carries the baton of the mission MortalRace or of a MortalRace deal (the race counts
@@ -1578,7 +1618,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		return;
 	}
 	/* (not while it walks a follower somewhere: TalkToBoss' human stayed behind at the hiding place) */
-	if (kind == NETREP_CHAR && !g_Coop.pl[i].walk && Cp_Hide(i, e, now)) {
+	if (kind == NETREP_CHAR && (!g_Coop.pl[i].walk || g_Coop.pl[i].hideSince > 0.0) && Cp_Hide(i, e, now)) {
 		Cp_AutoWaits(i, now, "it hides from the police");
 		g_Coop.pl[i].autoSince = now;
 		return;
@@ -1876,6 +1916,9 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	}
 	Str_Copy(g_Coop.pl[i].autoAt, t->name, sizeof(g_Coop.pl[i].autoAt));
 	g_Coop.pl[i].autoSince = now;
+	if (kind == NETREP_CHAR && Cp_TalkRefused(i, e, t, now)) {
+		return;
+	}
 	/* a target without a use or a photo (the arrow over an item to take) is walked onto */
 	byte use = toConv || WLife(t)->arrow.canUse || WLife(t)->arrow.canPhoto;
 	g_Coop.pl[i].autoUse = use ? now + 2.0 : 0.0;

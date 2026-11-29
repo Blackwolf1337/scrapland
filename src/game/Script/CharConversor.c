@@ -596,12 +596,19 @@ static byte Cc_ConvertExecute(void) {
 		PORT_OWN(CharConversor, ExitCharConversor, NULL, "iv", 0L, k2));
 }
 
-byte CharConversor_Pick(const char *cls) {
+byte CharConversor_Available(const char *cls) {
 	const char *avl = SaveVar_Get("Conversor.AvailableChars");
 	char q1[0x48], q2[0x48];
+	if (!avl || strlen(cls) > 0x40) {
+		return 0;
+	}
 	Str_PrintfQuiet(q1, sizeof(q1), "'%s'", cls);
 	Str_PrintfQuiet(q2, sizeof(q2), "\"%s\"", cls);
-	if (cls[0] && (!avl || (!strstr(avl, q1) && !strstr(avl, q2)) || strlen(cls) > 0x40)) {
+	return strstr(avl, q1) || strstr(avl, q2);
+}
+
+byte CharConversor_Pick(const char *cls) {
+	if (cls[0] && !CharConversor_Available(cls)) {
 		return 0;
 	}
 	if (!Mode_Import("CharConversor") || !Mode_Import("string")) {

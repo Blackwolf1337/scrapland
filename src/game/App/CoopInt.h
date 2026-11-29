@@ -117,6 +117,7 @@ typedef struct CoopState {
 		double autoSince, autoUse;	/* when, when it uses it (0 done) */
 		double alarmSince, deafSince;	/* test: since when it waits before a use: its alarm, its deaf character (0 none) */
 		double hideSince;			/* test: since when its character hides from the police (0 none) */
+		double refusedSince;		/* test: since when a character to talk to refuses it while its alarm is on (0 none) */
 		float lifeTop;				/* test: the most life its character had (characters have no MaxLife) */
 		const struct cEntity *lifeOf;	/* test: the character of lifeTop (compared only) */
 		double autoTold;			/* when its new target was told last */

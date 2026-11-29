@@ -632,8 +632,8 @@ static void Rep_Death(int i, cEntity *e) {
 	}
 	/* the last attacker (cVehicleAttack.hitBy) for the logs of the tests */
 	const cEntity *by = Entity_IsType(e, TYEN_WITH_LIFE) ? WLife(e)->attack.hitBy.target : NULL;
-	Con_Printf("instance: player %d died in %s (%d lives left), hit last by %s\n", i, e->name,
-		sand.lives ? pl->lives : -1, by && by->name ? by->name : "-");
+	Con_Printf("instance: player %d died in %s (%d lives left), hit last by %s, as %s\n", i, e->name,
+		sand.lives ? pl->lives : -1, by && by->name ? by->name : "-", Arena_On() ? "-" : Faction_CharClass(i));
 	/* coop: a ship it died in that is not its own (a parked one it took, StealMayorShip's mayor's ship) goes, as single
 	 * player's death loads the level again; the mission makes its ship again where it looks for it gone */
 	pl->wreckGoes = Coop_On() && NetPl_Kind(e) == NETREP_SHIP && e != Players_Ship(i);
@@ -1068,7 +1068,10 @@ void Rep_PreFrame(uint64_t tick) {
 				tick - pl->lost >= (uint64_t)sand.respawnTicks + Faction_DownedTicks(i)) {
 				byte died = pl->dead;
 				Rep_DropOwn(i);
-				Rep_SpawnChar(i, NULL, 0.0f);
+				cEntity *n = Rep_SpawnChar(i, NULL, 0.0f);
+				if (died && n) {
+					Con_Printf("instance: player %d comes back as %s (%s)\n", i, n->name, Faction_CharClass(i));
+				}
 				NetRepInBuf_Restart(&pl->in);
 				pl->told = -2;
 				/* single player's restart after a death: its own ship and Sputnik at the parking nearest to it */

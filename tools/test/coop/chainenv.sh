@@ -40,8 +40,9 @@ export AUTO_ENV_Mission_GetAuthorization="SCRAP_COOP_CONV=Messenger,Dtritus" AUT
 export AUTO_PRE_Mission_GetAuthorization='usenear $b DM_Conversion_Point;wait 40'
 export AUTO_MID_Mission_GetAuthorization='@|poll inst @ story get MissionState|MissionState = FreeHuman|1500|the tube filled and dropped (FreeHuman);;@|inst @ auto $a 0||||;;@|inst @ auto $b 0||||;;@|wait 5||||;;'"$CONV_A"';;@|inst @ walk $a 1||||;;@|inst @ auto $a|player $a plays|5|pa plays on as D-Tritus (it walks: the human follows it)'
 # TalkToBoss (FreeHuman2): to the human first ("I'm lost. Come get me": he follows a near D-Tritus), then the walk with
-# him to the bureau; pb idle (the alarm is on in the press)
-export AUTO_PRE_Mission_TalkToBoss='usenear $a Human_Default;wait 5;walk $a 1' AUTO_B_Mission_TalkToBoss='-'
+# him to the bureau, named: pa goes back to him when he follows no one (pa died after the talk, its new character came
+# far from him and he stood: the walk stalled at the bureau's door); pb idle (the alarm is on in the press)
+export AUTO_PRE_Mission_TalkToBoss='usenear $a Human_Default;wait 5;walk $a 1 Human_Default' AUTO_B_Mission_TalkToBoss='-'
 # GetDataPart1 and GetDataPart3: the mission runs while the player is in a ship (Parking.SwitchVehicleMissionCallback)
 export AUTO_PRE_Mission_GetDataPart1='switch $a;switch $b' AUTO_PRE_Mission_GetDataPart3='switch $a;switch $b'
 # GetDataPart1: pb plays nothing (its helper shot the transports down before they dropped their data)
