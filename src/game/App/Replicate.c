@@ -57,6 +57,8 @@
 #define REP_REWIND_MAX 0.5					/* s of the client's view a shot counts at most (the status line) */
 #define REP_PARK_HEIGHT 1500.0f			/* units above the floor a ship left by its player is parked at most */
 #define REP_PARK_ABOVE 150.0f			/* test: units above a parking box the test switch puts a ship to park */
+#define REP_NEWBOX_PARKINGS 4			/* test: parkings a new box is tried beside after the ship's own place */
+#define REP_PARK_RETRY 60.0			/* test: s a box the switch parked on is left out while the ship stays in use */
 #define REP_SPAWNS 32					/* spawn points of a level kept */
 #define REP_SPAWN_CROWD 2500.0f			/* units around a spawn point its players are counted in */
 #define REP_SPOT_STEP 350.0f			/* units between the places tried around a spawn point */
@@ -118,6 +120,9 @@ typedef struct RepPlayer {
 	uint64_t stepTick;				/* the tick of its entity's last step */
 	uint8_t moved;					/* the scripts' moves of its entity (its rollback state says so) */
 	byte touched;					/* rollback states left that carry a collision with another ship (REP_TOUCHED) */
+	char parkBox[REP_NAME];			/* test: the parking box its switch put its ship parkShip on last, at parkAt */
+	char parkShip[REP_NAME];
+	double parkAt;
 } RepPlayer;
 
 typedef struct RepShot {
@@ -565,17 +570,27 @@ static cEntity *Rep_TestBoardShip(int i, cEntity *e) {
 	return best[0] ? best[0] : best[1];
 }
 
+/* a box of a parking place of the level: its own (ParkParking_*, of the DM_Parking dummies) or the one the engine's
+ * parking callback put on the place a parked ship left (Parking.OnParkingOccupied: "Parking" and a number), not
+ * Sputnik's where he took a ship away ("Parkingson": the own ship may have stood beside a full parking) */
+static byte Rep_ParkingBoxName(const char *name) {
+	return !strncmp(name, "ParkParking", 11) || (!strncmp(name, "Parking", 7) && (!name[7] || (name[7] >= '0' && name[7] <= '9')));
+}
+
 /* test: the parking box nearest to ship v that no ship stands on and that is not waiting for its respawn (the box of
- * the place a ship left lately), NULL; only a box of a parking of the level (ParkParking_*, the DM_Parking dummies: a
- * box the boarding left where the ship stood may lie out of the parking zones, Parking.isValidToPark) and of single
- * player's parking (Parking.OnPark: the junkyard's box takes the player to the junkyard) */
-static cEntity *Rep_TestBox(cEntity *v) {
+ * the place a ship left lately), NULL; only a box of a parking place (Rep_ParkingBoxName; a box the boarding left where
+ * the ship stood may lie out of the parking zones, Parking.isValidToPark) and of single player's parking
+ * (Parking.OnPark: the junkyard's box takes the player to the junkyard). Before stage 12e only the level's own boxes
+ * counted: once a parking place had been used the engine's box there did not, and with eight players DownTown ran out
+ * of boxes. skip: a box left out */
+static cEntity *Rep_TestBox(cEntity *v, const char *skip) {
 	cEntity *best = NULL;
 	float bestD = 0.0f;
 	for (cEntity *b = cWorld_GetFirstEntity(g_pWorld); b; b = cEntity_Next(b)) {
 		char *list = NULL;
-		if (!Entity_IsType(b, "item") || b->deadNode.target || !b->active || !Entity_VarS(b, "EntityList", &list, 0) ||
-			!list || strcmp(list, "ParkingBox") || strncmp(b->name, "ParkParking", 11) || ((cItemEntity *)b)->respawn > 0.0f ||
+		if (!Entity_IsType(b, "item") || b->deadNode.target || !b->active || (skip && !strcmp(b->name, skip)) ||
+			!Entity_VarS(b, "EntityList", &list, 0) ||
+			!list || strcmp(list, "ParkingBox") || !Rep_ParkingBoxName(b->name) || ((cItemEntity *)b)->respawn > 0.0f ||
 			strcmp(cPy_Function_Name(&((cItemEntity *)b)->onTake), "OnPark")) {
 			continue;
 		}
@@ -851,7 +866,76 @@ static void Rep_Leave(int i) {
 }
 
 byte Rep_TestBoxFree(cEntity *ship) {
-	return ship && Rep_TestBox(ship) != NULL;
+	return ship && Rep_TestBox(ship, NULL) != NULL;
+}
+
+/* test: the automatic player finds no free parking box in the level (DistractHumphrey with eight: the members' own
+ * ships and the ships they took stand on every box of DownTown and the switch never got out of the ship): a box of single player's parking made at a
+ * free place for a ship near the ship e (Parking.CreateBox, as Sputnik makes one where he takes a ship away); NULL
+ * without a place */
+/* the level has parking boxes (Rep_ParkingBoxName) */
+static byte Rep_HasParkings(void) {
+	for (cEntity *b = cWorld_GetFirstEntity(g_pWorld); b; b = cEntity_Next(b)) {
+		if (Entity_IsType(b, "item") && !b->deadNode.target && Rep_ParkingBoxName(b->name) && strcmp(b->name, "ParkParking_Test")) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static cEntity *Rep_TestNewBox(int i, cEntity *e, const vec3_t *goal) {
+	vec3_t at;
+	nativeVal_t v = { 0 };
+	/* only where the level has parkings (an arena or GDB has none: its ship stays the player's, as before); the place
+	 * near the goal, else near the ship, else beside the nearest parkings (open ground the level made for ships: the
+	 * ship over a phone cab of DistractHumphrey between the buildings had no free place around it) */
+	const cEntity *tried[REP_NEWBOX_PARKINGS];
+	int ntried = 0;
+	byte found = 0;
+	if (!Rep_HasParkings()) {
+		return NULL;
+	}
+	/* first beside the goal (a phone cab on a platform has room around it; the street far below has none for a box
+	 * that is to take the walker up to it) */
+	found = goal && Rep_FreeShipSpot(goal, &at);
+	for (int k = 0; k <= REP_NEWBOX_PARKINGS && !found; k++) {
+		const cEntity *near = NULL;
+		float nearD = 0.0f;
+		for (cEntity *b = k ? cWorld_GetFirstEntity(g_pWorld) : NULL; b; b = cEntity_Next(b)) {
+			if (!Entity_IsType(b, "item") || b->deadNode.target || !Rep_ParkingBoxName(b->name) ||
+				!strcmp(b->name, "ParkParking_Test")) {
+				continue;
+			}
+			byte seen = 0;
+			for (int t = 0; t < ntried; t++) {
+				seen |= tried[t] == b;
+			}
+			float dx = b->pos.x - e->pos.x, dz = b->pos.z - e->pos.z, d = dx * dx + dz * dz;
+			if (!seen && (!near || d < nearD)) {
+				near = b;
+				nearD = d;
+			}
+		}
+		if (k && !near) {
+			break;
+		}
+		if (k) {
+			tried[ntried++] = near;
+		}
+		found = Rep_FreeShipSpot(k ? &near->pos : &e->pos, &at);
+	}
+	if (!found) {
+		return NULL;
+	}
+	cEntity *box = Mode_Import("Parking") && PORT_CALL(Parking, CreateBox, &v, "sddd", "ParkParking_Test", (double)at.x,
+		(double)at.y, (double)at.z) ? Native_Ent(&v) : NULL;
+	Native_Free(&v);
+	Native_ErrPrint();
+	if (box) {
+		Con_Printf("instance: switch: no free parking box for player %d: a new one at %.0f %.0f %.0f (%s)\n", i,
+			(double)box->pos.x, (double)box->pos.y, (double)box->pos.z, box->name);
+	}
+	return box;
 }
 
 /* test: player i's entity e is in a flow of single player (hidden: Sputnik sucks the own ship in before a boarding;
@@ -870,12 +954,18 @@ void Rep_TestBoard(int i, cEntity *ship) {
 	if (!e || Rep_TestBusy(i, e)) {
 		return;
 	}
+	/* a parked ship's arrow is used on foot (the test line board after StealMayorShip's death came when the member
+	 * had boarded its own ship: Sputnik's take of that ship began and it never parked again) */
+	if (NetPl_Kind(e) != NETREP_CHAR) {
+		Con_Printf("instance: switch: player %d is in %s: it boards %s on foot only\n", i, e->name, ship->name);
+		return;
+	}
 	float yaw = Obj(ship)->ang.y + (float)M_PI_2, r = WLife(ship)->prim.radius + 250.0f;
 	Travel_TestGoto(i, ship->name, -sinf(yaw) * r, -cosf(yaw) * r);
 	Travel_TestUse(i, ship->name, "UseShip");
 }
 
-void Rep_TestSwitch(int i) {
+void Rep_TestSwitch(int i, byte newBox, const vec3_t *goal) {
 	cEntity *e = i >= 0 && i < PLAYERS_MAX && rep.pl[i].used ? Rep_Own(&rep.pl[i]) : NULL;
 	if (!e || !NetPl_Kind(e)) {
 		Con_Printf("instance: no player %d\n", i);
@@ -894,12 +984,23 @@ void Rep_TestSwitch(int i) {
 		Rep_TestBoard(i, ship);
 		return;
 	}
-	/* over the nearest free parking box, at rest: single player's parking (the box's OnTake, Parking.OnPark) */
-	cEntity *box = Rep_TestBox(e);
-	if (!box) {
+	/* over the nearest free parking box, at rest: single player's parking (the box's OnTake, Parking.OnPark); not the
+	 * box of its last switch when it is still in the ship REP_PARK_RETRY s after it (StealMayorShip with eight: a box
+	 * by three parked ships of the level never took the ship, the switch put it there again and again) */
+	RepPlayer *pl = &rep.pl[i];
+	double now = Instance_Time();
+	const char *skip = pl->parkBox[0] && now - pl->parkAt < REP_PARK_RETRY && !strcmp(pl->parkShip, e->name) ? pl->parkBox : NULL;
+	cEntity *box = Rep_TestBox(e, skip);
+	if (!box && !(newBox && (box = Rep_TestNewBox(i, e, goal)))) {
 		Con_Printf("instance: switch: no free parking box for player %d\n", i);
 		return;
 	}
+	if (skip) {
+		Con_Printf("instance: switch: player %d is still in %s after its park at %s: another box\n", i, e->name, skip);
+	}
+	Str_Copy(pl->parkBox, box->name, sizeof(pl->parkBox));
+	Str_Copy(pl->parkShip, e->name, sizeof(pl->parkShip));
+	pl->parkAt = now;
 	e->pos = (vec3_t){ box->pos.x, box->pos.y + REP_PARK_ABOVE, box->pos.z };
 	Obj(e)->ang.x = Obj(e)->ang.z = 0.0f;
 	Obj(e)->vel = (vec3_t){ 0.0f, 0.0f, 0.0f };

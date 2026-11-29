@@ -565,7 +565,7 @@ void Instance_Line(char *line) {
 		return;
 	}
 	if (sscanf(line, "switch %d", &player) == 1) {
-		Rep_TestSwitch(player);
+		Rep_TestSwitch(player, 0, NULL);
 		return;
 	}
 	if (sscanf(line, "msg %d %63[^\n]", &player, opt) == 2) {

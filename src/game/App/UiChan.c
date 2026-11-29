@@ -71,6 +71,7 @@ static struct {
 	byte answering;					/* the instance's values of an interface the client asked for are being shown */
 	cEntity *kept;					/* the replica the shown interface plays here (Ui_ClientKeeps), NULL */
 	byte hudBack;					/* the conversor closed here: the HUD skeleton waits for the controls back */
+	byte ctutorial;					/* the editor shown plays a tutorial (its own clicks and its exit) */
 	uint32_t copens[UI_K_COUNT], cdones[UI_K_COUNT], crefused[UI_K_COUNT];
 } ui;
 
@@ -857,6 +858,7 @@ static void Ui_ClientEditor(const char *via) {
 		ui.kept = NULL;
 	}
 	ok = ok && Junkyard_PlatformShip();
+	ui.ctutorial = strstr(via, "Tutorial") && !strstr(via, "NoTutorial");
 	if (ok && dot && dot - via < UI_NAME) {
 		Str_PrintfQuiet(mod, sizeof(mod), "%.*s", (int)(dot - via), via);
 		done = Mode_Import(mod) && Native_CallMod(mod, dot + 1, NULL, "is", 0L, "");
@@ -1013,6 +1015,10 @@ byte Ui_ClientIn(int k) {
 	return g_Watch && ui.cui && (!k || ui.cui == k);
 }
 
+byte Ui_ClientTutorial(void) {
+	return Ui_ClientIn(UI_K_SHIPEDIT) && ui.ctutorial;
+}
+
 byte Ui_ClientMoney(void) {
 	return Ui_ClientIn(UI_K_SPUTNIK) || Ui_ClientIn(UI_K_SHIPEDIT);
 }
@@ -1136,6 +1142,7 @@ static void Ui_State(tcBuf *b, int i) {
 	}
 	TC_Addf(b, "money\t%d\n", *Players_CurMoney());
 	TC_Addf(b, "alarm\t%.2f %d\n", (double)Players_CurAlarm()->value, Players_CurAlarm()->on);
+	TC_Addf(b, "alarmlock\t%d\n", Players_CurAlarm()->locked);
 	TC_Addf(b, "class\t%s\n", cls);
 	TC_Addf(b, "entity\t%s\n", !e ? "none" : Entity_IsType(e, TYEN_CAR) ? "ship" : Entity_IsType(e, TYEN_WALKCHAR) ?
 		"char" : "other");

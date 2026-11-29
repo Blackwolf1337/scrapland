@@ -454,7 +454,7 @@ byte Coop_Revives(const nativeVal_t *name) {
 	return !Coop_On() || (e && Players_Of(e) >= 0);
 }
 
-byte Coop_PilotCallbacks(byte boarding) {
+byte Coop_PilotCallbacks(byte boarding, const char *cbs) {
 	int i = Players_Current();
 	if (!Coop_On() || i < 0 || i >= PLAYERS_MAX) {
 		return 1;
@@ -463,14 +463,27 @@ byte Coop_PilotCallbacks(byte boarding) {
 	 * that member (DestroyMickus' scan: a second member's boarding started a second scan, bound to that member) */
 	cEntity *p = g_Coop.pilot >= 0 && Rep_PlayerConn(g_Coop.pilot) >= 0 ? Players_Get(g_Coop.pilot) : NULL;
 	byte first = strcmp(Party_Rule("pilot", "first"), "each") != 0;
-	if (first && (boarding ? g_Coop.pilot >= 0 && g_Coop.pilot != i && p && NetPl_Kind(p) == NETREP_SHIP :
-		g_Coop.pilot != i)) {
+	byte holds = boarding ? g_Coop.pilot >= 0 && g_Coop.pilot != i && p && NetPl_Kind(p) == NETREP_SHIP : g_Coop.pilot != i;
+	/* callbacks of boarding set after the pilot's boarding ran the ones before (MultiplusRace's race start after the
+	 * phone call of a member on foot while another one flew): single player's player boards after they are set */
+	if (first && holds && boarding && cbs && strcmp(cbs, g_Coop.pilotCbs)) {
+		Con_Printf("coop: player %d into a ship: the boarding callbacks changed after player %d's boarding: they run for "
+			"player %d\n", i, g_Coop.pilot, i);
+		holds = 0;
+	}
+	if (first && holds) {
 		Con_Printf("coop: player %d %s a ship: the callbacks stay with player %d\n", i, boarding ? "into" : "out of",
 			g_Coop.pilot);
 		return 0;
 	}
 	g_Coop.pilot = boarding ? i : -1;
 	return 1;
+}
+
+void Coop_PilotRan(const char *cbs) {
+	if (cbs) {
+		Str_Copy(g_Coop.pilotCbs, cbs, sizeof(g_Coop.pilotCbs));
+	}
 }
 
 int Coop_PilotTake(void) {
@@ -1590,6 +1603,7 @@ void Coop_ClientKeys(char *text, int size) {
 
 #define CP_ANSWER_SECS 2.0			/* test: a question's answer after this */
 #define CP_EDIT_BUILD_SECS 8.0		/* test: s the ship editor stays open at least when a ship is built in it */
+#define CP_EDIT_TUTORIAL_SECS 150.0	/* test: s a tutorial's ship editor may play before the test closes it */
 #define CP_CONV_SECS 3.0			/* test: the conversor's pick after this */
 
 /* the video the next level load plays (a headless client plays none) */
@@ -1749,12 +1763,16 @@ void Coop_ClientFrame(void) {
 	/* ":build": a ship is built into hangar 1 first, as a player clicks the editor's first hangar and its ship type
 	 * (the first standard ship of the story's list, bought with the party's money) */
 	static const char *const buildClicks[] = { "Hangar1", "ShipType" };
-	if (editBuild && uiKind == UI_K_SHIPEDIT && editStep < 2 && uiSecs >= 1.0 + 2.0 * editStep) {
+	/* a tutorial's editor (the yes of RustyFirstContact's question) clicks, builds and exits by itself: the test's
+	 * clicks sold the ship it showed (its next steps on a deleted ship, its exit failed), so it only closes the editor
+	 * when the tutorial did not after CP_EDIT_TUTORIAL_SECS */
+	byte tutorial = Ui_ClientTutorial();
+	if (editBuild && !tutorial && uiKind == UI_K_SHIPEDIT && editStep < 2 && uiSecs >= 1.0 + 2.0 * editStep) {
 		Con_Printf("coop: test: the ship editor's %s (%s)\n", buildClicks[editStep],
 			Scorer_AcceptItem(0, buildClicks[editStep]) ? "clicked" : "not there");
 		editStep++;
 	}
-	if (editSecs > 0.0 && uiKind == UI_K_SHIPEDIT && uiSecs >= editSecs) {
+	if (editSecs > 0.0 && uiKind == UI_K_SHIPEDIT && uiSecs >= (tutorial ? CP_EDIT_TUTORIAL_SECS : editSecs)) {
 		uiAt = 1e30;
 		/* the hangar's spare ship is chosen (the editor's exit saves HangarTab.currentHangar as Hangar.iHangarShip),
 		 * else the one built */

@@ -304,8 +304,12 @@ int Coop_MissionPlayer(void);
 /* single player's boarding (boarding 1) or parking (0) of the current player runs the mission's callbacks of the
  * parking (Parking.SwitchVehicleMissionCallback, SwitchCharMissionCallback and their Aux: the final fight's boss
  * comes): 1 when they run for it; on a coop instance by the party's pilot rule of data/coop/rules.def (pilot first: the
- * first member in a ship has them, its leaving too; pilot each: every member), else always */
-byte Coop_PilotCallbacks(byte boarding);
+ * first member in a ship has them, its leaving too; pilot each: every member), else always. cbs: the boarding
+ * callbacks now as a text (NULL outside coop); boarding callbacks the mission set after the ones the pilot's boarding
+ * ran (Coop_PilotRan) are for the member who boards next, as single player's player boards after them */
+byte Coop_PilotCallbacks(byte boarding, const char *cbs);
+/* coop: the boarding callbacks ran for the current member (the pilot); cbs as they are after it */
+void Coop_PilotRan(const char *cbs);
 /* coop: the current member, boarding while another member is the party's pilot, boarded a ship the mission marks as its
  * target (the scripts' player is to board it: FindDtritusMatrix's lonely mercenary ship): it becomes the pilot; the old
  * pilot, whose leave callbacks run first as single player's player leaves one ship for the other, else -1 */

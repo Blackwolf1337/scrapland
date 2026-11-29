@@ -716,6 +716,17 @@ API_FN(SAI, GetReposCharPos) {
 		Api_Build(out, "fff", (double)p.x, (double)p.y, (double)p.z);
 }
 
+/* e is an entity of the world still (the vehicle group keeps the racers of a race that ended, some of them deleted
+ * since: MultiplusRace's second start on a coop instance read a freed one) */
+static byte SAI_InWorld(const cEntity *e) {
+	for (cEntity *w = cWorld_GetFirstEntity(g_pWorld); w; w = cEntity_Next(w)) {
+		if (w == e) {
+			return !w->deadNode.target;
+		}
+	}
+	return 0;
+}
+
 /* InitVehicleRace() : No argument check. */
 API_FN(SAI, InitVehicleRace) {
 	/* not in the original: a race of a player on the instance clears its own racers only, the race of another player
@@ -725,7 +736,7 @@ API_FN(SAI, InitVehicleRace) {
 	int nk = 0;
 	for (int i = 0; cur >= 0 && i < AIGroup_Num(g_VehicleGroup) && nk < CAIENTITYGROUP_MAX; i++) {
 		cEntity *e = AIGroup_Get(g_VehicleGroup, i);
-		int o = Players_ActivityOf(e);
+		int o = SAI_InWorld(e) ? Players_ActivityOf(e) : -1;
 		if (o >= 0 && o != cur) {
 			keep[nk++] = e;
 		}

@@ -116,6 +116,9 @@ void Ui_PlayerGone(int i);
 void Ui_ClientMessage(const uint8_t *data, int size);
 /* the client shows an interface of kind ui of the instance (0: any) */
 byte Ui_ClientIn(int ui);
+/* the ship editor shown here plays a mission's tutorial (Mission_RustyFirstContact.EnterEditShipTutorial: its scheduled
+ * clicks build a ship and its last step exits the editor) */
+byte Ui_ClientTutorial(void);
 /* the money of the client is the one of the interface shown (Sputnik's screen, the ship editor spend it): the
  * instance's status of the player does not overwrite it until the transaction */
 byte Ui_ClientMoney(void);

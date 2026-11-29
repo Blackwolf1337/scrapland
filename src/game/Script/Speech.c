@@ -29,9 +29,12 @@
  */
 #include <string.h>
 
+#include "scrap/alarm.h"
+#include "scrap/console.h"
 #include "scrap/coop.h"
 #include "scrap/game.h"
 #include "scrap/players.h"
+#include "scrap/replicate.h"
 #include "scrap/scrap.h"
 #include "scrap/script.h"
 #include "scrap/scriptmodes.h"
@@ -99,6 +102,38 @@ static byte Sp_Pop(byte r) {
 		[[maybe_unused]] nativeVal_t *out)
 
 static int Sp_Busy(const nativeVal_t *me, const nativeVal_t *ch);
+
+/* the talk's lock of the alarm (Scrap.SetLockAlarm): in coop the alarm of the member who talks, the party's rule of a
+ * dialog (playerread row PARTY: the acting member), never every member's as Mode_SetLockAlarm gives in the world's
+ * context (the other lock callers); an entry of the module is in its player's context already (Sp_Push) */
+static byte Sp_LockAlarm(int lock) {
+	nativeVal_t v;
+	int cur = Players_Current();
+	int in = Net_Side() == NET_INSTANCE && cur == PLAYERS_NONE ? Players_Acting() : cur;
+	if (in != cur) {
+		Players_Enter(in);
+	}
+	Native_SetInt(&v, lock);
+	byte ok = Mode_SetLockAlarm(&v);
+	if (Net_Side() == NET_INSTANCE && Coop_On()) {
+		char locks[2 * PLAYERS_MAX + 1];
+		int n = 0;
+		for (int i = 0; i < PLAYERS_MAX && n < (int)sizeof(locks) - 2; i++) {
+			const cAlarm *al = Rep_PlayerConn(i) >= 0 ? Players_Alarm(i) : NULL;
+			if (al) {
+				locks[n++] = al->locked ? '1' : '0';
+				locks[n++] = ' ';
+			}
+		}
+		locks[n > 0 ? n - 1 : 0] = 0;
+		Con_Printf("speech: the talk of player %d %s its alarm (the members' locks: %s)\n", in, lock ? "locks" : "unlocks",
+			locks);
+	}
+	if (in != cur) {
+		Players_Leave(cur);
+	}
+	return ok;
+}
 
 /* ---- the variables of the module ---- */
 
@@ -344,8 +379,7 @@ static byte Sp_CallEndOfSpeech(void) {
 	}
 	Mode_ModPutS(SP, "TalkListen", "TalkListen");
 	if (Mode_ModGetI(SP, "LockAlarm", 0)) {
-		Native_SetInt(&ch, 0);
-		if (!Mode_SetLockAlarm(&ch)) {
+		if (!Sp_LockAlarm(0)) {
 			return 0;
 		}
 		Mode_ModPutI(SP, "LockAlarm", 0);
@@ -665,7 +699,7 @@ static int Sp_OnSpeech(const nativeVal_t *text, const nativeVal_t *ans, const na
 	modeVals_t t = { .n = 0 };
 	nativeVal_t *time = Mode_V(&t), *ansTime = Mode_V(&t), *me = Mode_V(&t), *ch = Mode_V(&t), *name = Mode_V(&t);
 	nativeVal_t *ca = Mode_V(&t), *ma = Mode_V(&t), *cy = Mode_V(&t), *my = Mode_V(&t), *norm = Mode_V(&t);
-	nativeVal_t *rt = Mode_V(&t), *arrow = Mode_V(&t), *one = Mode_V(&t);
+	nativeVal_t *rt = Mode_V(&t), *arrow = Mode_V(&t);
 	if (!Sp_SpeechTime(text, time) || !Sp_SpeechTime(ans, ansTime)) {
 		return Mode_Done(&t, 0), -1;
 	}
@@ -693,8 +727,7 @@ static int Sp_OnSpeech(const nativeVal_t *text, const nativeVal_t *ans, const na
 		return Mode_Done(&t, 0), -1;
 	}
 	Mode_ModPut(SP, "ArrowCanMission", arrow);
-	Native_SetInt(one, 1);
-	if (!Sp_HSetI(ch, "ArrowCanMission", 0) || (Mode_ModGetI(SP, "LockAlarm", 0) && !Mode_SetLockAlarm(one))) {
+	if (!Sp_HSetI(ch, "ArrowCanMission", 0) || (Mode_ModGetI(SP, "LockAlarm", 0) && !Sp_LockAlarm(1))) {
 		return Mode_Done(&t, 0), -1;
 	}
 	return Mode_Done(&t, 1), r;
@@ -1433,7 +1466,7 @@ static byte Sp_OnObjectSpeech(const nativeVal_t *obj, const nativeVal_t *type, c
 	const nativeVal_t *action, const nativeVal_t *defLoop, nativeVal_t *out) {
 	modeVals_t t = { .n = 0 };
 	nativeVal_t *player = Mode_V(&t), *name = Mode_V(&t), *me = Mode_V(&t), *time = Mode_V(&t), *dict = Mode_V(&t);
-	nativeVal_t *model = Mode_V(&t), *one = Mode_V(&t);
+	nativeVal_t *model = Mode_V(&t);
 	if (out) {
 		Native_SetNone(out);
 	}
@@ -1468,8 +1501,7 @@ static byte Sp_OnObjectSpeech(const nativeVal_t *obj, const nativeVal_t *type, c
 	}
 	Mode_ModPut(SP, "ObjAutoAnswerAction", action);
 	Mode_ModPut(SP, "ObjAutoAnswerDefLoop", defLoop);
-	Native_SetInt(one, 1);
-	if (!Mode_SpeechCallback("Speech.ObjectAutoAnswer") || (Mode_ModGetI(SP, "LockAlarm", 0) && !Mode_SetLockAlarm(one)) ||
+	if (!Mode_SpeechCallback("Speech.ObjectAutoAnswer") || (Mode_ModGetI(SP, "LockAlarm", 0) && !Sp_LockAlarm(1)) ||
 		!Sp_TestLater()) {
 		return Mode_Done(&t, 0);
 	}

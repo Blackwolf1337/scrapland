@@ -37,6 +37,7 @@
 #include <limits.h>
 
 #include "Levels.h"
+#include "scrap/coop.h"
 
 /* the level of the refs of this file's modules (PORT_LCALL, PORT_LOWN) */
 #define PORT_LEVEL downtown
@@ -2802,12 +2803,16 @@ static byte Steal_CreateMissionShip(void) {
 	return Mode_Done(&t, ok);
 }
 
-/* TestForMissionShip(): the mayor's ship again when it is gone, every 5 s */
+/* TestForMissionShip(): the mayor's ship again when it is gone, every 5 s. Not in the original: in coop its boarding
+ * starts the mission again (StartMission, as Init sets it): single player's player died in the ship and the level
+ * started again, a coop member comes back while the mission goes on (with the twenty police ships destroyed the
+ * callback was off and the new ship led to no platform) */
 static byte Steal_TestForMissionShip(void) {
 	nativeVal_t name = { 0 }, e = { 0 };
 	byte ok = Mode_G(SM, "missionShipName", &name) && Mode_EntityH(&name, &e) &&
 		(Native_True(&e) || (PORT_LOWN(Mission_StealMayorShip, CreateMissionShip, NULL, "") &&
-		LvN_Com("Mission_ParkMayorShip_RemoteMessage2", "Trurl", NULL, NULL, NULL))) &&
+		LvN_Com("Mission_ParkMayorShip_RemoteMessage2", "Trurl", NULL, NULL, NULL) &&
+		(!Coop_On() || LvN_ModSetGlobal("Parking", "SwitchVehicleMissionCallback", SM, "StartMission")))) &&
 		Mode_Later(5.0, SM, "TestForMissionShip", NULL, 0, "TestForMissionShip");
 	Native_Free(&name);
 	Native_Free(&e);

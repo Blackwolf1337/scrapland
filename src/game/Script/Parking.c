@@ -210,13 +210,36 @@ static byte Pk_LeaveCallbacks(void) {
 	return Pk_Callback("SwitchCharMissionCallback") && Pk_Callback("SwitchCharMissionCallbackAux");
 }
 
+/* coop: the boarding callbacks (SwitchVehicleMissionCallback and its Aux) as a text for the pilot rule, NULL outside
+ * coop */
+static const char *Pk_BoardingCbs(char *out, size_t size) {
+	nativeVal_t a = { 0 }, b = { 0 }, ra = { 0 }, rb = { 0 };
+	if (!Coop_On()) {
+		return NULL;
+	}
+	out[0] = 0;
+	if (Mode_ModGet(PK, "SwitchVehicleMissionCallback", &a) && Mode_ModGet(PK, "SwitchVehicleMissionCallbackAux", &b)) {
+		Mode_Repr(&a, &ra);
+		Mode_Repr(&b, &rb);
+		Str_PrintfQuiet(out, size, "%s|%s", ra.type == NV_STR ? Native_Text(&ra) : "?", rb.type == NV_STR ? Native_Text(&rb) : "?");
+	}
+	Native_Free(&a);
+	Native_Free(&b);
+	Native_Free(&ra);
+	Native_Free(&rb);
+	Native_ErrClear();
+	return out;
+}
+
 /* the mission's callbacks of boarding (boarding 1: SwitchVehicleMissionCallback and its Aux) or of leaving a ship (0:
  * SwitchCharMissionCallback and its Aux); not in the original: on a coop instance only for the party's pilot
  * (Coop_PilotCallbacks) or a member boarding the mission's target (Coop_PilotTake: the old pilot's leave callbacks
  * first), what they show goes to the whole party (include/scrap/pres.h, party show) */
 static byte Pk_SwitchCallbacks(byte boarding) {
 	int from = -1;
-	if (!Coop_PilotCallbacks(boarding) && !(boarding && Pk_OwnIsTarget() && (from = Coop_PilotTake()) >= 0)) {
+	char cbs[192];
+	if (!Coop_PilotCallbacks(boarding, Pk_BoardingCbs(cbs, sizeof(cbs))) &&
+		!(boarding && Pk_OwnIsTarget() && (from = Coop_PilotTake()) >= 0)) {
 		return 1;
 	}
 	Pres_PartyShow(1);
@@ -228,6 +251,9 @@ static byte Pk_SwitchCallbacks(byte boarding) {
 	}
 	ok = ok && (boarding ? Pk_Callback("SwitchVehicleMissionCallback") && Pk_Callback("SwitchVehicleMissionCallbackAux") :
 		Pk_LeaveCallbacks());
+	if (boarding) {
+		Coop_PilotRan(Pk_BoardingCbs(cbs, sizeof(cbs)));
+	}
 	Pres_PartyShow(0);
 	return ok;
 }

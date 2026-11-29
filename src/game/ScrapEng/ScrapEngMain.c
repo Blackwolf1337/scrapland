@@ -622,7 +622,14 @@ byte Engine_WorldToScreen(const vec3_t *pos, float *out, float *depth) {
 	matrix_t m;
 	float x, y, w;
 
-	CHECK(g_pd3dDevice);
+	/* not in the original: a headless client (no device) has no screen; the point is off it (the editor tutorial's
+	 * labels on a coop test client ended there) */
+	if (!g_pd3dDevice) {
+		if (out) {
+			out[0] = out[1] = 0.0f;
+		}
+		return 0;
+	}
 	ViewProj(&m);
 	Matrix_TransformParts(&x, &y, NULL, &w, pos, &m);
 	byte visible = 1;
@@ -655,8 +662,12 @@ void Engine_DirToScreen(const vec3_t *pos, float *dest) {
 	matrix_t m;
 	float x, y;
 
-	CHECK(g_pd3dDevice);
 	CHECK(dest);
+	/* not in the original: a headless client has no screen (Engine_WorldToScreen) */
+	if (!g_pd3dDevice) {
+		dest[0] = dest[1] = 0.0f;
+		return;
+	}
 	ViewProj(&m);
 	Matrix_TransformParts(&x, &y, NULL, NULL, pos, &m);
 	float len = (float)__builtin_sqrt((double)(y * y + x * x));

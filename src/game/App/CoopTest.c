@@ -306,12 +306,16 @@ static byte Cp_ShipFoe(cEntity *v);
 /* test: player i's automatic player into a ship on foot, out of its ship in one, by single player's flows (the
  * instance's test switch, Replicate.c Rep_TestSwitch: the use of a parked ship's arrow, the parking on a box); once in
  * CP_SWITCH_GAP s */
-static void Cp_Switch(int i, double now) {
+static void Cp_SwitchNear(int i, double now, const cEntity *t) {
 	if (now - g_Coop.pl[i].switchAt < CP_SWITCH_GAP) {
 		return;
 	}
 	g_Coop.pl[i].switchAt = now;
-	Rep_TestSwitch(i);
+	Rep_TestSwitch(i, 1, t ? &t->pos : NULL);
+}
+
+static void Cp_Switch(int i, double now) {
+	Cp_SwitchNear(i, now, NULL);
 }
 
 /* test: player i's ship e (low on life or on the ammo that hurts) is left for another one where the level has no box
@@ -1287,6 +1291,13 @@ static cEntity *Cp_MessengerNear(const cEntity *c) {
 	return NULL;
 }
 
+/* test: e carries the messengers' data pack (a helper that took it up carries it to the desk too: GetAuthorization with
+ * eight, the others kept the messengers off a helper with the pack for good) */
+static byte Cp_CarriesPack(cEntity *e) {
+	cEntity *pack = g_MessengerDataPack ? World_FindEntity(g_MessengerDataPack) : NULL;
+	return pack && Entity_IsType(pack, "item") && Obj(pack)->mod.link.target == e;
+}
+
 /* test: player i as a messenger plays the messengers' game of the data pack where the mission marks it
  * (MessengerDataPackMissionArrow: GetAuthorization's tube): another messenger's pack is shot off it (the action key
  * held at it: the lightning flashes it, it drops the pack), a free pack or one on an open desk is walked onto (the
@@ -1537,14 +1548,27 @@ static byte Cp_HideAt(int i, cEntity *e, double now, const char *why) {
 	return 1;
 }
 
+/* test: the use function of the arrow of t ("Module.Function", the function alone when it has no module) into fn; 0
+ * without one. Read from the arrow: the entity variable UseFunc can only be set */
+static byte Cp_UseFunc(cEntity *t, char *fn, size_t size) {
+	fn[0] = 0;
+	if (!t || !Entity_IsType(t, TYEN_WITH_LIFE)) {
+		return 0;
+	}
+	cPy_Function *f = &WLife(t)->arrow.onUse;
+	const char *mod = cPy_Function_Module(f);
+	Str_PrintfQuiet(fn, size, "%s%s%s", mod, mod[0] ? "." : "", cPy_Function_Name(f));
+	return cPy_Function_Name(f)[0] != 0;
+}
+
 /* test: a character to talk to (its UseFunc) whose arrow refuses player i's use while its alarm is on (the walkers'
  * logic: no talk while the player's alarm is on) is left after CP_ALARM_WAIT s: it hides until the alarm falls, as a
  * player goes out of sight. Standing next to TalkToBoss' boss in the view of a sentinel or a gear (the alarm level 0
  * holds the alarm) the alarm never fell and the walk stalled there (69 with 8: 2 of 9 runs) */
 static byte Cp_TalkRefused(int i, cEntity *e, cEntity *t, double now) {
 	const cAlarm *al = Players_Alarm(i);
-	/* its use function from the arrow (the entity variable UseFunc can only be set) */
-	if (!Entity_IsType(t, TYEN_WALKCHAR) || WLife(t)->arrow.canUse || !al || !al->on || !cPy_Function_Name(&WLife(t)->arrow.onUse)[0]) {
+	char fn[160];
+	if (!Entity_IsType(t, TYEN_WALKCHAR) || WLife(t)->arrow.canUse || !al || !al->on || !Cp_UseFunc(t, fn, sizeof(fn))) {
 		g_Coop.pl[i].refusedSince = 0.0;
 		return 0;
 	}
@@ -1574,6 +1598,18 @@ static int Cp_BatonCarrier(void) {
 	Native_Free(&v);
 	Native_ErrClear();
 	return ship ? Players_Of(ship) : -1;
+}
+
+/* test: a parked ship among the mission's targets (not to fight: the one to steal) that e is not, NULL */
+static cEntity *Cp_ParkedTarget(cEntity *e) {
+	cEntity *all[CP_FIGHT_MAX];
+	int n = Cp_FightTargets("", all, CP_FIGHT_MAX, 0);
+	for (int k = 0; k < n; k++) {
+		if (all[k] != e && Entity_IsType(all[k], TYEN_CAR) && !strncmp(all[k]->name, "Parked", 6)) {
+			return all[k];
+		}
+	}
+	return NULL;
 }
 
 /* test: player i plays the mission's targets on its own: fights the ones to fight, flies a race of RaceMaker, else
@@ -1653,7 +1689,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		return;
 	}
 	/* a messenger plays the pack's game before the fights (the messengers attack the one that carries the pack) */
-	if (g_Coop.pl[i].autoOn != 2 && Cp_MessengerPack(i, in, e, now)) {
+	if ((g_Coop.pl[i].autoOn != 2 || Cp_CarriesPack(e)) && Cp_MessengerPack(i, in, e, now)) {
 		return;
 	}
 	/* a mission arrow to take (BankersCombat's blueprints while the bankers attack) before the level's red ones; one on
@@ -1672,8 +1708,12 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		Cp_TestFight(i, in, back);
 		return;
 	}
+	/* a parked ship of the mission to board (StealMayorShip's mayor ship, again after a death: the police ships its
+	 * mission marks count only when the mayor's ship destroys them, OnPoliceDeath) before the targets to fight, as
+	 * single player's player takes it first */
+	cEntity *board = g_Coop.pl[i].autoOn != 2 ? Cp_ParkedTarget(e) : NULL;
 	byte other = Cp_FightTargets("", all, 1, 0) || arrow || dealItem;
-	const char *foes = Cp_FightTargets("", all, CP_FIGHT_MAX, 1) ? "" : arrow && Cp_ShipFoe(arrow) && !Cp_Scanned(i, arrow) ? arrow->name : (escort ? Cp_RedNear(escort) :
+	const char *foes = board ? NULL : Cp_FightTargets("", all, CP_FIGHT_MAX, 1) ? "" : arrow && Cp_ShipFoe(arrow) && !Cp_Scanned(i, arrow) ? arrow->name : (escort ? Cp_RedNear(escort) :
 		(g_Coop.pl[i].autoOn == 2 || !other) && Cp_FightTargets(CP_FIGHT_RED, all, CP_FIGHT_MAX, 1)) ? CP_FIGHT_RED : NULL;
 	if (foes) {
 		Str_Copy(g_Coop.pl[i].fightList, foes, sizeof(g_Coop.pl[i].fightList));
@@ -1709,8 +1749,8 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	}
 	/* (of several, first one that no other member plays now, as players split up: GetDataPart2's three desktops with
 	 * eight members, two took two of them again and again) */
-	cEntity *t = g_Coop.pl[i].autoOn == 2 ? escort : nt ? all[g_Coop.pl[i].autoTurn % nt] : NULL;
-	for (int k = 0; g_Coop.pl[i].autoOn != 2 && nt > 1 && k < nt; k++) {
+	cEntity *t = board ? board : g_Coop.pl[i].autoOn == 2 ? escort : nt ? all[g_Coop.pl[i].autoTurn % nt] : NULL;
+	for (int k = 0; !board && g_Coop.pl[i].autoOn != 2 && nt > 1 && k < nt; k++) {
 		cEntity *c = all[(g_Coop.pl[i].autoTurn + k) % nt];
 		int j = 0;
 		while (j < PLAYERS_MAX && (j == i || !g_Coop.pl[j].autoOn || strcmp(g_Coop.pl[j].autoAt, c->name))) {
@@ -1790,8 +1830,10 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		}
 	}
 	if (strcmp(g_Coop.pl[i].autoAt, t->name) && now - g_Coop.pl[i].autoTold >= 10.0) {
+		char use[160];
+		byte has = Cp_UseFunc(t, use, sizeof(use));
 		g_Coop.pl[i].autoTold = now;
-		Con_Printf("coop: player %d (auto) at the target %s\n", i, t->name);
+		Con_Printf("coop: player %d (auto) at the target %s%s%s%s\n", i, t->name, has ? " (use " : "", use, has ? ")" : "");
 	}
 	/* a flying ship of the mission is to shoot down, a green one (to escort or follow) to stay with */
 	char *tg = NULL;
@@ -1806,7 +1848,7 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 		/* its ship flies to the target first, then parks at the free box nearest to it (single player's parking) */
 		if (!Cp_FlyTo(i, in, e, t, CP_AUTO_OUT, now) && now - g_Coop.pl[i].switchAt >= CP_SWITCH_GAP) {
 			Con_Printf("coop: player %d (auto) parks %s near %s\n", i, e->name, t->name);
-			Cp_Switch(i, now);
+			Cp_SwitchNear(i, now, t);
 		}
 		return;
 	}
@@ -1854,16 +1896,17 @@ static void Cp_TestAuto(int i, NetRepInput *in, double back) {
 	 * UsePhoneCab; ApologizeMayor's mayor only warns while the alarm of a stapler's death is on), CP_ALARM_WAIT s at most
 	 * (a forbidden area keeps it on until the talk); not in a guarded area its character is not let into (GuaranteedChars
 	 * without its class: ApologizeMayor's town hall, the alarm falls only after the mayor's talk) */
-	char *fn = NULL;
+	char fn[160];
 	const cAlarm *al = Players_Alarm(i);
-	if (al && al->on && !(al->hasGuaranteed && al->notGuaranteed) && Entity_VarS(t, "UseFunc", &fn, 0) && fn && (strstr(fn, "Phone") || strstr(fn, "AudioCom") ||
-		strstr(fn, "Desktop") || strstr(fn, "Speech")) &&
+	if (al && al->on && !(al->hasGuaranteed && al->notGuaranteed) && Cp_UseFunc(t, fn, sizeof(fn)) && (strstr(fn, "Phone") ||
+		strstr(fn, "AudioCom") || strstr(fn, "Desktop") || strstr(fn, "Speech")) &&
 		(g_Coop.pl[i].alarmSince <= 0.0 || now - g_Coop.pl[i].alarmSince < CP_ALARM_WAIT)) {
 		if (g_Coop.pl[i].alarmSince <= 0.0) {
 			g_Coop.pl[i].alarmSince = now;
 		}
-		if (now - g_Coop.pl[i].autoTold >= 10.0) {
-			g_Coop.pl[i].autoTold = now;
+		/* (its own clock of the line: the line "at the target" comes every 10 s meanwhile and took the shared one) */
+		if (now - g_Coop.pl[i].waitTold >= 10.0) {
+			g_Coop.pl[i].waitTold = now;
 			Con_Printf("coop: player %d (auto) waits for its alarm to fall before %s\n", i, t->name);
 		}
 		g_Coop.pl[i].autoUse = 0.0;
@@ -2246,7 +2289,7 @@ byte Coop_Command(const char *line) {
 		/* into the nearest parked ship (or its own one) when it is on foot; nothing in a ship */
 		cEntity *e = Players_Get(i);
 		if (e && NetPl_Kind(e) == NETREP_CHAR) {
-			Rep_TestSwitch(i);
+			Rep_TestSwitch(i, 0, NULL);
 		}
 		return 1;
 	}

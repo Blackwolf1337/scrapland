@@ -18,6 +18,7 @@
 #define CP_GONE_MSG (8 + CP_GONE * (CP_NAME + 2))
 
 #define CP_NAME 64					/* bytes of a name of the story (CoordKv's keys) */
+#define CP_PILOT_CBS 192			/* bytes of the text of the boarding callbacks (Coop_PilotRan) */
 #define CP_HANGAR "Hangar."			/* the save variables of the ship editor */
 /* rules of data/coop/rules.def (include/scrap/party.h) */
 
@@ -140,6 +141,7 @@ typedef struct CoopState {
 	byte coverflow;					/* more than that: the whole story goes */
 	int missionPlayer;				/* the mission's member here (Cp_MissionPlayer), -1 */
 	int pilot;						/* the member the parking's mission callbacks of boarding ran for last, -1 */
+	char pilotCbs[CP_PILOT_CBS];	/* the boarding callbacks as they were after they ran for it (Coop_PilotRan) */
 	uint16_t missionJoined;			/* its join */
 	int remote;						/* a remote communication of the scripts is told (Coop_RemoteCom, nested) */
 	int sceneWas;					/* the context before the scene's member entered for the scene's end */

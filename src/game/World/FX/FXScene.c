@@ -3,6 +3,7 @@
  */
 #include <string.h>
 
+#include "scrap/console.h"
 #include "scrap/doors.h"
 #include "scrap/embeddedfxmisc.h"
 #include "scrap/fxelements.h"
@@ -258,10 +259,15 @@ static void cObjElementFXSceneEnterMatrix_SetEntity(cObjElementFXSceneEnterMatri
 
 cFXElementsMentalControllerMainFX *g_MentalMainFX;
 
-/* also the main mental controller effect to its start (scale 1, no last controller) */
+/* also the main mental controller effect to its start (scale 1, no last controller). The press makes that effect only
+ * in GameAct 1stMurder to 3rdMurder (GoWithHuman's set-up); the scene started without it (the test verb, the debug
+ * menu) plays without the effect instead of ending the game */
 static void cObjElementFXSceneHumanCD_SetEntity(cObjElementFXSceneHumanCD *self, cEntity *e) {
 	FXS_SetEntity(&self->ent, e);
-	CHECK(g_MentalMainFX);
+	if (!g_MentalMainFX) {
+		Con_Printf("fx: scene HumanCD without the press's mental controller effect (GoWithHuman's set-up): played without it\n");
+		return;
+	}
 	g_MentalMainFX->last = -2;
 	g_MentalMainFX->scale = 1.0f;
 }
@@ -534,11 +540,12 @@ void cObjElementFXSceneHumanCD_Update(cObjElementFX *base, cDebris *d, float dt)
 		d->life = 0.0f;
 		return;
 	}
-	CHECK(g_MentalMainFX);
 	float delta = FXS_Delta();
 	self->t = self->t + delta;
 	FXS_Follow(self->ent, d, -102.0f, &pos, &rot);
-	if (FX_InRange(self->t, 17.0f, 30.0f, &f)) {
+	if (!g_MentalMainFX) {
+		/* no effect to drive (cObjElementFXSceneHumanCD_SetEntity) */
+	} else if (FX_InRange(self->t, 17.0f, 30.0f, &f)) {
 		float v = f * f * (2.0f - f);
 		g_MentalMainFX->scale = (v + v) + 1.0f;
 		g_MentalMainFX->last = -2;

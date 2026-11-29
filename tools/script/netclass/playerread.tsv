@@ -120,6 +120,7 @@ Mode_GetMoney	NEAREST	the scripts' money or alarm in the world's context: the pl
 Mode_SetMoney	NEAREST	the scripts' money or alarm in the world's context: the player near the entity that runs
 Mode_SetAlarm	ALL	the ports' Scrap.SetAlarm in the world's context: every member's alarm in coop (Mode_AlarmSetLevel), else the nearest player's
 Mode_SetLockAlarm	ALL	the ports' Scrap.SetLockAlarm in the world's context: every member's lock in coop (Mode_AlarmLockOn), else the nearest player's
+Sp_LockAlarm	PARTY	the talk's lock of the alarm (Speech) when a talk is in the world's context: the acting member's, a dialog's rule, not every member's as the other lock callers
 Sound_UpdateMusic	ANY	the action music while the alarm is on (the instance plays none)
 SG_MarkWayPoint	NEAREST	the way point of the player near the entity that runs (a conversor, a door)
 Speech.LaunchedTauntEntityName	NEAREST	the taunt a police entity launches (Speech.Taunt from its logic) is the nearest player's (stage 4.2: the city's and the arenas' police)

@@ -3294,6 +3294,7 @@ static const netClassRow_t nc_playerread[] = {
 	{ "Sound_PlayVoice", NC_NEAREST },
 	{ "Sound_Update", NC_ANY },
 	{ "Sound_UpdateMusic", NC_ANY },
+	{ "Sp_LockAlarm", NC_PARTY },
 	{ "Sp_Usr", NC_PARTY },
 	{ "Speech.AnsAnima", NC_PARTY },
 	{ "Speech.ArrowCanMission", NC_PARTY },

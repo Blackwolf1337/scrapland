@@ -86,8 +86,10 @@ byte Rep_FreeShipSpot(const vec3_t *at, vec3_t *out);
 /* test (the instance's test line "switch", the coop story's automatic test player): player i on foot boards a parked
  * ship by single player's use of its arrow (Sputnik.UseShip: it is put next to its own ship while healthy, else next
  * to the nearest healthy parked ship, else the nearest one), in a ship it is put at rest over the nearest free parking
- * box, whose OnTake parks it as single player's parking does. No player path reaches it */
-void Rep_TestSwitch(int i);
+ * box, whose OnTake parks it as single player's parking does; newBox: without a free box in a level with parkings
+ * (the automatic player, not the test line) a box is made at a free place near goal (its target, may be NULL), the
+ * ship or the nearest parkings. No player path reaches it */
+void Rep_TestSwitch(int i, byte newBox, const vec3_t *goal);
 /* test: a free parking box the test switch would park ship on (Parking.OnPark's) */
 byte Rep_TestBoxFree(struct cEntity *ship);
 /* test: player i next to the parked ship, facing it, and the use of its arrow (single player's boarding of it) */
