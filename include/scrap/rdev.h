@@ -65,6 +65,8 @@ void Rd_DevSetCursorPosition(void *dev, int x, int y, uint32_t flags);
 int Rd_DevSetGammaRamp(void *dev, uint32_t flags, const void *ramp);
 int Rd_DevSetIndices(void *dev, void *ib, uint32_t baseVertex);
 int Rd_DevSetLight(void *dev, uint32_t idx, const void *l);
+/* the render calls of the next frame into the log (test verb rtrace) */
+void Rd_TraceNext(void);
 int Rd_DevSetMaterial(void *dev, const void *mat);
 int Rd_DevSetPixelShader(void *dev, uint32_t handle);
 int Rd_DevSetPixelShaderConstant(void *dev, uint32_t reg, const void *data, uint32_t count);

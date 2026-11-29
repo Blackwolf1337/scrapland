@@ -48,6 +48,7 @@
 #define PLAY_CAM "PlayCam"
 #define PLAY_FLOW_SECS 12.0				/* s it waits for the server's hand-over of such a flow, then gives it up */
 #define PLAY_WRECK_NS 1000000000ull	/* how long the own entity that died is kept for the records of its death */
+#define PLAY_TOUCHED 3					/* own predicted states that carry its collision with a ship: its own and two after (REP_TOUCHED) */
 #define PLAY_DEATH_CAM "PlayDeathCam"
 #define PLAY_DEATH_DIST 1800.0f			/* units of the death camera from the place of the death */
 #define PLAY_DEATH_HIGH 900.0f
@@ -145,6 +146,7 @@ static struct {
 	uint32_t handovers;
 	uint32_t hits;						/* of the lives taken: with more than the life differing (the hit's push) */
 	uint32_t touches;					/* states taken after a collision with another ship (NETPL_OF_TOUCHED) */
+	int touch;							/* the own predicted states that carry its own collision with a ship */
 	uint32_t settles;					/* states taken within the tolerances (not the same, no correction) */
 	uint32_t effects;					/* states taken with a cloud or EMI of the server's shots */
 	cEntity *wreck;						/* the own entity that died (inactive), Play_Wreck */
@@ -193,6 +195,12 @@ cEntity *Play_Entity(void) {
 
 byte Play_IsOwn(const cEntity *e) {
 	return e && e == play.e;
+}
+
+void Play_OwnTouch(const cEntity *e) {
+	if (Play_IsOwn(e)) {
+		play.touch = PLAY_TOUCHED;
+	}
 }
 
 void Play_ShotPush(cEntity *e, const vec3_t *vel) {
@@ -600,6 +608,10 @@ static void Play_Record(uint32_t tick) {
 	NetRepPredHist_Put(&play.hist, &p, &play.input);
 	NetPl_Save(e, &play.motion[tick % NETREP_PRED]);
 	NetPl_OwnOf(e, tick, 0, &play.own[tick % NETREP_PRED]);
+	if (play.touch > 0) {
+		play.own[tick % NETREP_PRED].flags |= NETPL_OF_TOUCHED;
+		play.touch--;
+	}
 }
 
 /* the entity drawn from where it was to the true position plus the offset over the next tick */
@@ -1073,6 +1085,7 @@ static float Play_Rollback(uint32_t tick, const NetRepState *st, const NetRepOwn
 	*replayed = 0;
 	Play_KeepWeapons(e, &keep, 0);
 	g_PlayReplaying = 1;
+	play.touch = 0;
 	NetPl_Restore(e, &play.motion[tick % NETREP_PRED]);
 	if (own) {
 		NetPl_OwnApply(e, own);
@@ -1205,7 +1218,7 @@ void Play_OwnState(const uint8_t *data, int size) {
 			as = 'e';
 			play.effects++;
 			NetAudit_Name(NA_PREDICT, "pred.took:", "effect");
-		} else if (o.flags & NETPL_OF_TOUCHED) {
+		} else if ((o.flags | mine.flags) & NETPL_OF_TOUCHED) {
 			/* a collision with another ship, whose motion the server alone knows: its result taken (plan's Risks:
 			 * the server confirms), counted apart */
 			as = 't';

@@ -100,6 +100,9 @@ def run_side(a, side):
     if os.path.exists(log):
         os.remove(log)
     env = dict(a.net if side != 'sp' else {}, SCRAP_FEELLOG=log)
+    # FEEL_PLAYLOG: the play log of the client (src/game/App/Play.c) of a join side
+    if side != 'sp' and os.environ.get('FEEL_PLAYLOG'):
+        env['SCRAP_PLAYLOG'] = os.environ['FEEL_PLAYLOG']
     hostg = None
     if side == 'sp':
         g = parity.Game(a, 'ws', ['-imap:Levels/' + a.level], env)

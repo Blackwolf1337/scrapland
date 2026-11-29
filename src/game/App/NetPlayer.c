@@ -550,8 +550,10 @@ void NetPl_OwnOf(cEntity *e, uint32_t tick, uint8_t moved, NetRepOwn *o) {
 			for (int k = 0; k < ACT_LAYERS && k < NETREP_OWN_LAYERS; k++) {
 				const cActLayer *l = &c->layers[k];
 				o->act[k] = l->on && l->action ? RepEnt_ActIndex(c->cls, l->action) : 0;
-				f[NETPL_O_ACTTIME + k] = o->act[k] ? l->time : 0.0f;
-				f[NETPL_O_ACTFRAME + k] = o->act[k] ? cActCtrl_LayerFrame(c, k) : 0.0f;
+				/* a morph layer's time is the drawing's (rendered on a client, not on the server) */
+				byte morph = o->act[k] && cActCtrl_LayerMorph(c, k);
+				f[NETPL_O_ACTTIME + k] = o->act[k] && !morph ? l->time : 0.0f;
+				f[NETPL_O_ACTFRAME + k] = o->act[k] && !morph ? cActCtrl_LayerFrame(c, k) : 0.0f;
 			}
 			o->defLoop = c->defLoop ? RepEnt_ActIndex(c->cls, c->defLoop) : 0;
 		}
@@ -683,9 +685,11 @@ int NetPl_OwnDiff(const NetRepOwn *a, const NetRepOwn *b) {
 		}
 		n = NETPL_O_CHAR;
 	} else if (a->kind == NETREP_SHIP) {
+		/* an EMI that ends a few ms apart (the server's Hook sets it in its frame, between the steps) is the same EMI:
+		 * within the tolerance the state is settled, not a correction */
 		if ((x[NETPL_O_BOOST] > 0.0f) != (y[NETPL_O_BOOST] > 0.0f) ||
 			NetPl_Off(x[NETPL_O_BOOST], y[NETPL_O_BOOST], NETPL_TOL_TIME) ||
-			(x[NETPL_O_EMI] > 0.0f) != (y[NETPL_O_EMI] > 0.0f) ||
+			NetPl_Off(x[NETPL_O_EMI], y[NETPL_O_EMI], NETPL_TOL_TIME) ||
 			NetPl_Off(x[NETPL_O_CLOUD], y[NETPL_O_CLOUD], NETPL_TOL_TIME) ||
 			NetPl_Off(x[NETPL_O_PUSHTIME], y[NETPL_O_PUSHTIME], NETPL_TOL_TIME)) {
 			d |= NETPL_D_STATE;

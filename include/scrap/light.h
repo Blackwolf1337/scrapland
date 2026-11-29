@@ -118,6 +118,8 @@ int Light_Select(const vec3_t *pos, int sector, const vec3_t *center, float radi
 int Light_SetDefault(byte on);
 /* the list of the lights to the debug console */
 void Light_List(void);
+/* the i-th light of the global list (0 .. Light_NumActive() - 1), NULL past it */
+const CLight *Light_At(int i);
 /* the D3D light with the engine variables (multipliers, attenuation, gamma, desaturation, clamp) applied */
 void CLight_AdjustD3D(CLight *self, D3DLight *l);
 void CLight_SetNode(CLight *self, CNode3D *node);

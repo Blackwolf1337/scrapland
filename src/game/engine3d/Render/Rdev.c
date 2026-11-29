@@ -255,6 +255,10 @@ int Rd_DevSetIndices(void *dev, void *ib, uint32_t baseVertex) {
 	return Vk_DevSetIndices(dev, ib, baseVertex);
 }
 
+void Rd_TraceNext(void) {
+	Vk_TraceNext();
+}
+
 int Rd_DevSetLight(void *dev, uint32_t idx, const void *l) {
 	return Vk_DevSetLight(dev, idx, l);
 }

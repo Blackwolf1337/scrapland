@@ -24,6 +24,7 @@ int Vk_D3DGetAdapterIdentifier(void *d3d, uint32_t adapter, uint32_t flags, void
 uint32_t Vk_D3DGetAdapterModeCount(void *d3d, uint32_t adapter);
 int Vk_D3DGetDeviceCaps(void *d3d, uint32_t adapter, uint32_t type, void *caps);
 int Vk_DevBeginScene(void *dev);
+void Vk_TraceNext(void);
 int Vk_DevClear(void *dev, uint32_t count, const void *rects, uint32_t flags, uint32_t color, float z,
 	uint32_t stencil);
 int Vk_DevCopyRects(void *dev, void *src, const void *rects, uint32_t n, void *dst, const void *points);

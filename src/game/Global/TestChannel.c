@@ -74,6 +74,9 @@
 #include "scrap/global.h"
 #include "scrap/game.h"
 #include "scrap/gvar.h"
+#include "scrap/actions.h"
+#include "scrap/light.h"
+#include "scrap/rdev.h"
 #include "scrap/inputtape.h"
 #include "scrap/instance.h"
 #include "scrap/modvars.h"
@@ -1668,6 +1671,37 @@ static void TC_Line(tcBuf *b, const char *line) {
 			} else if (v->base.type == GVAR_STRING) {
 				TC_Addf(b, "%s\t%s\n", v->base.name, v->value.s ? v->value.s : "");
 			}
+		}
+		return;
+	}
+	/* "actclass <class>": the actions of an action class in their order (the index the network sends): index, name,
+	 * layer, length, loop */
+	if (TC_Verb(line, "actclass", &arg)) {
+		const cActClass *c = g_pActClassList ? cActClassList_Get(g_pActClassList, arg) : NULL;
+		int i = 1;
+		for (const cAction *a = c ? c->first : NULL; a; a = a->next, i++) {
+			TC_Addf(b, "%d\t%s\t%d\t%.3f\t%d\n", i, a->name ? a->name : "-", a->chanel, (double)a->anmTotalTime, a->isLoop);
+		}
+		if (!c) {
+			TC_Add(b, "error: no such action class\n", -1);
+		}
+		return;
+	}
+	/* "rtrace": the render calls of the next frame into the log (as SCRAP_VK_TRACE) */
+	if (!strcmp(line, "rtrace")) {
+		Rd_TraceNext();
+		TC_Add(b, "ok\n", -1);
+		return;
+	}
+	/* "lights": the lights of the global list, one line each: node name, type, color, intensity, mult, position,
+	 * sector, set in the device */
+	if (!strcmp(line, "lights")) {
+		const CLight *l;
+		TC_Addf(b, "lights\t%d active\t%d total\n", Light_NumActive(), Light_NumTotal());
+		for (int i = 0; (l = Light_At(i)) != NULL; i++) {
+			TC_Addf(b, "%s\t%d\t%d %d %d\t%g\t%g\t%.0f %.0f %.0f\t%d\t%d\n", l->node && l->node->name ? l->node->name : "-",
+				l->type, l->color[0], l->color[1], l->color[2], (double)l->intensity, (double)l->mult, (double)l->pos.x,
+				(double)l->pos.y, (double)l->pos.z, l->sector, l->act_D3D);
 		}
 		return;
 	}

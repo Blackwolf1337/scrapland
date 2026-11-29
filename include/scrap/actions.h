@@ -266,6 +266,9 @@ byte cActCtrl_Restore(cActCtrl *self, const cActCtrlState *s);
 cAction *cActCtrl_ActionAt(const cActCtrl *self, uint16_t i);
 /* the frame of the model's channel of layer k (the layer's time is read from it), 0 without one */
 float cActCtrl_LayerFrame(cActCtrl *self, int k);
+/* layer k plays a morph animation (a face's), whose channel the drawing of the model advances at random rates
+ * (CModel_UpdateAnims): presentation, not part of a player's rollback state */
+byte cActCtrl_LayerMorph(cActCtrl *self, int k);
 /* the layers to the server's: the actions act (index + 1, 0 off) at the times t, the default loop defLoop (index + 1,
  * 0 keeps it). A layer whose action differs or whose time is off by more than tol starts its action again at that
  * time; no event fires (the ones before the time count as fired). frame (NULL: none): the channels' exact frames of

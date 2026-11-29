@@ -905,6 +905,10 @@ int Vk_DevDeletePixelShader(void *dev, uint32_t handle) {
 	return D3D_OK;
 }
 
+void Vk_TraceNext(void) {
+	Vkd_TraceNext();
+}
+
 int Vk_DevSetPixelShader(void *dev, uint32_t handle) {
 	if (Vkd_Tracing()) {
 		Com_Printf("ps %u\n", handle);

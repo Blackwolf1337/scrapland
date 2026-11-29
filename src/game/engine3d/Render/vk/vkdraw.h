@@ -24,6 +24,8 @@ int Vkd_DrawIndexedUP(VkoDev *d, int type, uint32_t primCount, uint32_t numVerti
 int Vkd_Present(VkoDev *d);
 /* this frame is the one of SCRAP_VK_TRACE: the calls go into the log */
 int Vkd_Tracing(void);
+/* the calls of the next frame into the log (the test verb rtrace) */
+void Vkd_TraceNext(void);
 /* the handle of the GLSL port of bmp/<name>.psh (shaders/ps/), 0 when there is none */
 uint32_t Vkd_CreatePixelShader(const char *name);
 

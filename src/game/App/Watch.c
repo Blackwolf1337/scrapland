@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "scrap/actions.h"
 #include "scrap/arena.h"
 #include "scrap/app.h"
 #include "scrap/camcontrol.h"
@@ -25,15 +26,18 @@
 #include "scrap/misc.h"
 #include "scrap/netrep.h"
 #include "scrap/netscene.h"
+#include "scrap/objentity.h"
 #include "scrap/platform.h"
 #include "scrap/play.h"
 #include "scrap/replicate.h"
 #include "scrap/pres.h"
+#include "scrap/pyfunction.h"
 #include "scrap/repent.h"
 #include "scrap/coord.h"
 #include "scrap/travel.h"
 #include "scrap/uichan.h"
 #include "scrap/scrap.h"
+#include "scrap/scrapmodel.h"
 #include "scrap/scriptmodes.h"
 #include "scrap/scriptnative.h"
 #include "scrap/sputniks.h"
@@ -43,6 +47,7 @@
 #include "scrap/weapons.h"
 #include "scrap/weaps.h"
 #include "scrap/weaps2.h"
+#include "scrap/withlifeentity.h"
 #include "scrap/viewers.h"
 #include "scrap/world.h"
 #include "game/App/NetInt.h"
@@ -550,6 +555,65 @@ void Watch_ProxiesBack(void) {
 	g_AnyMoved = 0;
 }
 
+/* a door's action of the door classes (Script/Doors.c: Closed, Open with ChangeDoorState "off" at its end, Opened,
+ * Close with "on" at 0) by name in its class, NULL */
+static cAction *Watch_DoorAct(const cActCtrl *ctrl, uint32_t ia) {
+	cAction *act = ia ? ctrl->cls->first : NULL;
+	for (uint32_t i = 1; act && i < ia; i++) {
+		act = act->next;
+	}
+	return act;
+}
+
+static byte Watch_DoorEvents(const cAction *act) {
+	for (const cActEvent *ev = act ? act->events : NULL; ev; ev = ev->next) {
+		const char *fn = ev->func.flags & PYF_NATIVE ? cPy_NativeFunc_Name((nativefunc_t)ev->func.func) : NULL;
+		if (fn && !strcmp(fn, "ChangeDoorState")) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* a door's map collision on a client: its ChangeDoorState events are the server's, so the replica had none and the
+ * own prediction walked through closed doors (GDB's spawn in the temple teleporter). Set from the door's action at
+ * the server time of the own prediction (tp): on in Closed, Close and Open before its end, off in Opened */
+static void Watch_DoorCollide(cEntity *e, const WatchProxy *p, double tp) {
+	cActCtrl *ctrl = WLife(e)->actCtrl;
+	if (!ctrl || !ctrl->cls || !ctrl->cls->name || strncmp(ctrl->cls->name, "Door", 4) || !CGameModel_IsLoaded(&Obj(e)->model)) {
+		return;
+	}
+	const WatchSample *b = &p->s[p->n - 1];
+	uint32_t ia;
+	float t = ReplicaEnt_LayerTarget(&b->st, &b->st, 0.0f, 0, &ia);
+	const cAction *act = Watch_DoorAct(ctrl, ia);
+	if (!act || !act->name || t < 0.0f) {
+		return;
+	}
+	t += tp > b->t ? (float)(tp - b->t) : 0.0f;
+	int on;
+	if (!strcmp(act->name, "Open")) {
+		on = t < act->anmTotalTime;
+	} else if (!strcmp(act->name, "Close") || !strcmp(act->name, "Closed")) {
+		on = 1;
+	} else if (!strcmp(act->name, "Opened")) {
+		on = 0;
+	} else {
+		return;
+	}
+	/* a door class without the events (DoorInfo 2) keeps its collision */
+	const cAction *open = ctrl->cls->first;
+	while (open && (!open->name || strcmp(open->name, "Open"))) {
+		open = open->next;
+	}
+	if (!Watch_DoorEvents(open)) {
+		return;
+	}
+	if (CGameModel_CollideOn(Obj_GetModel(e)) != on) {
+		cObjEntity_Switch(e, (byte)on);
+	}
+}
+
 /* the proxy at server time rt */
 static void Watch_Place(WatchProxy *p, double rt, float dt) {
 	cEntity *e = p->e;
@@ -660,6 +724,12 @@ static void Watch_Place(WatchProxy *p, double rt, float dt) {
 		cWalkCharEntity_NetWalking(e, c->walking);
 	}
 	ReplicaEnt_Present(e, p->kind, sa, sb, span, f, dt);
+	if (p->kind == REPENT_LIFE && g_Play) {
+		/* the door's action at the last own step's time: the server's door switches in its frame after the player's
+		 * step, so its next step meets the switch a tick later (GDB's spawn: on until tick 21 of the walk) */
+		double tp = Play_OwnTime();
+		Watch_DoorCollide(e, p, tp > 0.0 ? tp : rt);
+	}
 }
 
 byte Watch_ArenaWorld(void) {

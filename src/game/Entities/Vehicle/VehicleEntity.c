@@ -287,6 +287,9 @@ static void cVehicleEntity_Touch(cEntity *elem, cEntity *e, const vec3_t *point,
 	if (Net_Side() == NET_INSTANCE) {
 		Rep_OwnTouched(elem);
 		Rep_OwnTouched(e);
+	} else {
+		Play_OwnTouch(elem);
+		Play_OwnTouch(e);
 	}
 	vec3_t selfVel = self->wl.obj.vel;
 	vec3_t otherVel = o->wl.obj.vel;

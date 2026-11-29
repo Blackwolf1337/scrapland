@@ -720,6 +720,10 @@ int Light_NumTotal(void) {
 	return g_LightsTotal;
 }
 
+const CLight *Light_At(int i) {
+	return i >= 0 && i < g_nLights ? g_Lights[i] : NULL;
+}
+
 /* act_D3D from active (hide: off), the device light set while act_D3D */
 static void CLight_UpdateD3D(CLight *self, byte hide) {
 	if (!g_pd3dDevice) {

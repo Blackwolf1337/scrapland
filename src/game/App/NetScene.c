@@ -26,6 +26,7 @@
 #include "scrap/replicate.h"
 #include "scrap/repent.h"
 #include "scrap/scenelist.h"
+#include "scrap/scorer.h"
 #include "scrap/scrap.h"
 #include "scrap/scriptmodes.h"
 #include "scrap/scriptports.h"
@@ -911,6 +912,7 @@ static cEntity *NetScene_Playing(void) {
 }
 
 #define NS_SHOT_EPS 0.001f
+#define NS_CLEAR_FADE 0.001		/* s, the clear fade of the test verb's scene play */
 #define NS_SHOT_BACK 0.5		/* s of server time a shot of the client may go back */
 
 /* the scene or camera path the shots are of now: its label, time and the time of the next shot (s) */
@@ -1048,6 +1050,13 @@ void NetScene_Verb(tcBuf *b, const char *arg) {
 				}
 			}
 		}
+		cScorer *sc = g_Instance ? NULL : Scorer_Get(0);
+		if (sc) {
+			const ScorerFade *f = &sc->fade;
+			TC_Addf(b, "fade\t%g %g %g %g\t%g %g %g %g\t%.3f\t%.3f\n", (double)f->from[0], (double)f->from[1],
+				(double)f->from[2], (double)f->from[3], (double)f->to[0], (double)f->to[1], (double)f->to[2], (double)f->to[3],
+				(double)f->time, (double)f->life);
+		}
 		cEntity *e = NetScene_Playing();
 		if (!e && g_Instance && ns.on) {
 			e = World_FindEntity(ns.ent);
@@ -1072,8 +1081,9 @@ void NetScene_Verb(tcBuf *b, const char *arg) {
 			Players_Enter(player);
 		}
 		/* the screen clear first, as the missions fade in before a scene: a scene that ended black (its last line's fade
-		 * out) leaves no black for the next one on either side */
-		byte ok = Mode_Fade(0, lv_clear, lv_clear, 0.0) && SceneList_Play(what);
+		 * out) leaves no black for the next one on either side. Not a time of 0: ScorerFade_Draw divides by it and the
+		 * NaN draws a half black screen for good (single player's too), which a player who joins later has not */
+		byte ok = Mode_Fade(0, lv_clear, lv_clear, NS_CLEAR_FADE) && SceneList_Play(what);
 		if (Players_Current() != was) {
 			Players_Leave(was);
 		}

@@ -333,6 +333,10 @@ byte Play_IsOwn(const struct cEntity *e);
  * the own entity (the push comes with the server's rollback state), the instance marks a player's entity pushed, so
  * its client takes that state as a collision's (Rep_OwnTouched: where the shot was, the server alone knows) */
 void Play_ShotPush(struct cEntity *e, const vec3_t *vel);
+/* a client: its own ship e collided with another ship in its prediction (cVehicleEntity_Touch): that state and the
+ * next PLAY_TOUCHED - 1 carry NETPL_OF_TOUCHED as the server's do, so a collision the prediction made a tick or two
+ * before the server (the other ship's place ahead is a guess) is taken as the server's touch, not counted */
+void Play_OwnTouch(const struct cEntity *e);
 /* the client's step of its own ship started a parking on box (Parking_PredictPark, not in a replay): the
  * parking's camera path at once (Parking_PredictParkCam, pred.flow:park), the server's goes on from it when it comes;
  * without it in PLAY_FLOW_SECS the client gives it up (pred.flow:cancel) */

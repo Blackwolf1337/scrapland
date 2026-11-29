@@ -688,6 +688,11 @@ cAction *cActCtrl_ActionAt(const cActCtrl *self, uint16_t i) {
 	return a;
 }
 
+byte cActCtrl_LayerMorph(cActCtrl *self, int k) {
+	CAnimSlot *c = Ctrl_Slot(self, k);
+	return c && c->anim && c->anim->Anim && c->anim->Anim->AnimM3D && c->anim->Anim->AnimM3D->flag;
+}
+
 float cActCtrl_LayerFrame(cActCtrl *self, int k) {
 	CAnimSlot *c = Ctrl_Slot(self, k);
 	return c && c->anim ? c->anim->ctrl.frame : 0.0f;
@@ -734,6 +739,10 @@ void cActCtrl_NetSet(cActCtrl *self, const uint16_t *act, const float *t, const 
 				l->event = NULL;
 				l->time = 0.0f;
 			}
+			continue;
+		}
+		/* a morph channel runs by the drawing (CModel_UpdateAnims): its time is not the network's */
+		if (a == l->action && l->on && cActCtrl_LayerMorph(self, k)) {
 			continue;
 		}
 		if (a == l->action && l->on && fabsf(l->time - t[k]) <= tol) {

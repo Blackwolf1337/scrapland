@@ -630,6 +630,11 @@ int Vkd_Tracing(void) {
 	return vkd_traceState == 1;
 }
 
+void Vkd_TraceNext(void) {
+	vkd_traceState = 0;
+	vkd_traceAt = Plat_Ticks();
+}
+
 static void Vkd_Trace(const VkoDev *d, uint32_t fvf, uint32_t stride, uint32_t prims, int indexed) {
 	if (!Vkd_Tracing()) {
 		return;
@@ -639,6 +644,10 @@ static void Vkd_Trace(const VkoDev *d, uint32_t fvf, uint32_t stride, uint32_t p
 		"cull %u light %u fog %u/%u/%u at %u/%u/%u wm %x tf %08x\n", d->rt->width, d->rt->height, d->rt->format,
 		d->zs != NULL, fvf, stride, prims, indexed, d->ps, rs[7], rs[14], rs[23], rs[27], rs[19], rs[20], rs[22],
 		rs[137], rs[28], rs[140], rs[35], rs[15], rs[25], rs[24], rs[168], rs[60]);
+	const float *m = d->material;
+	Com_Printf("  mat d %.3f %.3f %.3f %.3f a %.3f %.3f %.3f e %.3f %.3f %.3f amb %08x\n", (double)m[0], (double)m[1],
+		(double)m[2], (double)m[3], (double)m[4], (double)m[5], (double)m[6], (double)m[12], (double)m[13], (double)m[14],
+		rs[139]);
 	for (int s = 0; s < VKO_STAGES && d->tss[s][1] != 1; s++) {
 		const uint32_t *t = d->tss[s];
 		const VkoTex *x = s < VKD_TEXTURES ? d->tex[s] : NULL;
