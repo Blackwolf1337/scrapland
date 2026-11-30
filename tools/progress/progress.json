@@ -1,6 +1,6 @@
 {
  "title": "ScrapC progress",
- "date": "2026-11-13",
+ "date": "2026-11-30",
  "steps": [
   {
    "step": 1,
@@ -177,16 +177,30 @@
     {
      "item": "Design",
      "weight": 1,
-     "percent": 60,
-     "status": "in progress",
-     "note": "decided and planned; protocol, instances and players working"
+     "percent": 100,
+     "status": "done",
+     "note": "one simulation, players in it, replication by class and table"
     },
     {
      "item": "Server and client",
      "weight": 3,
-     "percent": 30,
-     "status": "in progress",
-     "note": "new protocol, headless instances, players with prediction"
+     "percent": 100,
+     "status": "done",
+     "note": "replication of every class, client prediction with rollback"
+    },
+    {
+     "item": "Modes",
+     "weight": 2,
+     "percent": 100,
+     "status": "done",
+     "note": "coop story for 8, free roam, sandbox, factions, PvP; 64 players in a level"
+    },
+    {
+     "item": "Test between two machines",
+     "weight": 1,
+     "percent": 0,
+     "status": "not started",
+     "note": "tested on one machine with simulated delay and loss"
     }
    ]
   }
